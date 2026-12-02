@@ -17,7 +17,7 @@ description: |
 metadata:
   short-description: AstrBot plugin dev + auto review
   version: "2.0"
-  compatibility: 'astrbot — **skill-generated plugins: `>=4.30,<5`** (contracts verified against the `v4.30.0` tag; smoke-tested on production **4.27.4 / 4.28.1 / 4.29.0 / 4.30.0 / 4.30.1**: H1-B, public `astrbot.api.web` + `astrbot.api.agents`). Official **teaching** examples may still show `>=4.16,<5` (ecosystem floor). **4.30 hard-requires Python ≥3.12** — `main.py` exits before importing app code, so a `>=4.30` floor implies a 3.12+ runtime; say so in install notes. **Views caveat**: a template that ships `views/` **without** a `pages/` fallback must declare `">=4.30,<5"` — otherwise it silently has no UI on an older core. Docs are version-split: `webui/plugin-views.md` (4.30+) vs `webui/plugin-pages.md` (4.25.3–4.28.x); per-version delta in `references/astrbot-4.30-upgrade-notes.md`; 4.30.1 delta (hard install-time version gate, `InstalledPlugin` response) in `references/astrbot-4.30.1-upgrade-notes.md`.'
+  compatibility: 'astrbot — **skill-generated plugins: `>=4.30,<5`** (contracts verified against the `v4.30.0` tag; smoke-tested on production **4.27.4 / 4.28.1 / 4.29.0 / 4.30.0 / 4.30.1**: H1-B, public `astrbot.api.web` + `astrbot.api.agents`). Official **teaching** examples may still show `>=4.16,<5` (ecosystem floor). **4.30 hard-requires Python ≥3.12** — `main.py` exits before importing app code, so a `>=4.30` floor implies a 3.12+ runtime; say so in install notes. **Views caveat**: a template that ships `views/` **without** a `pages/` fallback must declare `">=4.30,<5"` — otherwise it silently has no UI on an older core. `webui/plugin-views.md` is the only build guide; `webui/plugin-pages.md` is a migration card for converting 4.28-era `pages/` code. Per-version delta in `references/astrbot-4.30-upgrade-notes.md`; 4.30.1 delta (hard install-time version gate, `InstalledPlugin` response) in `references/astrbot-4.30.1-upgrade-notes.md`.'
   license: MIT
 ---
 
@@ -105,7 +105,7 @@ Deliver (no git commit/push without explicit user approval)
 | "Fix this error" | Bug fix | Official docs for the API + skill FIX guide; prefer minimal diff |
 | "Review my code" | Full audit | **Phase 4B** full pipeline on ALL files |
 | "Add a scheduled task" | Add cron | `agent/cron.md` (no dedicated official cron guide) |
-| "Make a settings page" | WebUI | Official `star/guides/plugin-pages.md` (content = "Plugin Views" since 4.29) + `webui/plugin-views.md` (4.30+) / `webui/plugin-pages.md` (≤4.28) |
+| "Make a settings page" | WebUI | Official `star/guides/plugin-pages.md` (content = "Plugin Views" since 4.29) + `webui/plugin-views.md` (only build guide) |
 
 ### Step 0.2: Confirm Plugin Name & Author (GATE)
 
@@ -169,7 +169,7 @@ Types may combine. Decision tree: `plugin-types/README.md`.
 | Session | `@session_waiter` | `references/plugin-patterns.md` | `star/guides/session-control.md` |
 | Cron | `cron_manager` | `agent/cron.md` | *(no dedicated official guide — `guides/cron.md` does not exist)*; use skill + runtime/changelog |
 | Hook | `@filter.on_llm_*` etc. | `agent/hooks.md` | `star/guides/listen-message-event.md` |
-| Web API / Views | `register_web_api` | `webui/plugin-views.md` (4.30+) · `webui/plugin-pages.md` (≤4.28) | `star/guides/plugin-pages.md` |
+| Web API / Views | `register_web_api` | `webui/plugin-views.md` | `star/guides/plugin-pages.md` |
 | Agent | `tool_loop_agent` | `agent/invoke-llm.md` | `star/guides/ai.md` |
 | Adapter | Platform adapter | `platform_adapters/adapter_interface.md` | **MUST** `plugin-platform-adapter.md` |
 
@@ -416,7 +416,7 @@ Pipeline steps A→B always use: `metadata-validation` → `main-file-checklist`
   5. After create: tell user to open **Dashboard → WebChat → select `plugin_dev_skill`** for manual testing.
   6. MCP WebChat smoke: `chat_probe` / `smoke_suite` — **default OFF**; call only with `confirm_probe`/`confirm=true` after user allows (or `ASTRBOT_ALLOW_CHAT_PROBE`). Needs **chat-scoped** API key, `username`, default `config_name=plugin_dev_skill`. All probes reuse ONE fixed smoke session (`mcp-smoke-<owner>`, override via `session_id` / `ASTRBOT_CHAT_SMOKE_SESSION_ID`).
      **Owner choice — prefer the operator's real Dashboard (admin) username.** Sessions then land in *their own* WebChat list, so they are visible and manually manageable, and the setup does not hinge on a synthetic name that a future core might start validating. Requirement: an admin username is only accepted when the key holds the sensitive sub-scope **`chat:admin`** (which itself requires `chat`); otherwise core rejects it with “username is reserved for an AstrBot administrator” and the probe returns `error_kind=admin_username_needs_chat_admin`. A plain non-admin username works without that scope but leaves sessions invisible in the operator's WebChat.
-     **Cleanup is a closed loop**: `smoke_suite` auto-cleans by default (`auto_cleanup=true`) — after the run, including aborted/early-exit paths, it removes this run's session **and drains older `mcp-smoke-*` leftovers** for the owner, so repeated smoke cycles never accumulate residue. Deletion needs `ASTRBOT_ALLOW_MUTATIONS=true`; when disabled the result says `cleanup.skipped=mutations_disabled` instead of failing. Deleting uses two endpoints with different gates (source-verified): `DELETE /chat/sessions/{id}` is `creator`-gated (API key loses for username-owned sessions), while `DELETE /conversations/{cid}` is `data`-scope with no creator check — so the user-visible conversation is still removed. Only `mcp-smoke-*` ids ever reach the `data`-scope delete. Never attempt system-scope workarounds for `/api-keys`. Prefer user-driven Dashboard chat for primary testing.
+     **Cleanup is a closed loop**: `smoke_suite` auto-cleans by default (`auto_cleanup=true`) — after the run, including aborted/early-exit paths, it removes this run's session **and drains older `mcp-smoke-*` leftovers** for the owner, so repeated smoke cycles never accumulate residue. Deletion needs `ASTRBOT_ALLOW_MUTATIONS=true`; when disabled the result says `cleanup.skipped=mutations_disabled` instead of failing. Deleting uses two endpoints with different gates (source-verified): `DELETE /chat/sessions/{session_id}` is `creator`-gated (API key loses for username-owned sessions), while `DELETE /conversations/{cid}` is `data`-scope with no creator check — so the user-visible conversation is still removed. Only `mcp-smoke-*` ids ever reach the `data`-scope delete. Never attempt system-scope workarounds for `/api-keys`. Prefer user-driven Dashboard chat for primary testing.
   6b. `chat_sessions_cleanup` — **webchat-platform-only** deletion with verification against the username's session list (other platforms → `scope_violation`); needs mutations + `confirm_cleanup=true` + user-reviewed list; can only delete sessions created via the API key itself.
   6c. `scaffold_plugin(name, author, plugin_type=command|llm_tool|session|cron|hook|web|agent|adapter, …)` — contracts skeleton; **must** finish with review error=0. `adapter` = frame only (no WebChat smoke until you provide a live adapter). BUSINESS edits only after.
   6c-bis. **Staging → install, never hand-copy**: `output_dir` is only a staging area (default `ASTRBOT_DEV_WORKSPACE` or `~/.astrbot_skill_workspace`; **never cwd**). Always upload via `plugin_install_path(path)`; the INSTALLED path is `<data>/plugins/<root_dir_name>/` no matter where the staging dir is. Do **not** ask the user to copy files into `/AstrBot/<name>/`. Use `extra_files_json` to deliver the full plugin in one call (main.py / metadata.yaml / requirements.txt / **_conf_schema.json** / README.md). If a plugin reads `config`, it **must ship `_conf_schema.json`**, or `config_set` returns 400 "没有注册配置".
@@ -446,7 +446,7 @@ Pipeline steps A→B always use: `metadata-validation` → `main-file-checklist`
 - `_conf_schema.json` may include UTF-8 BOM (≥4.26.7); still prefer UTF-8 without BOM for editors <!-- Source: releases -->
 - Dict-type fields in `_conf_schema.json`: core maps defaults correctly (≥4.26.8 #9414) — still use explicit schema defaults; do not rely on accidental `{}` sharing <!-- Source: v4.26.8 -->
 - Marketplace publish: use [AstrBot Cloud](https://cloud.astrbot.app/publish) (WebUI market syncs from Cloud); package **ZIP ≤ 16MB**; include clean tree (no `.git` / `__pycache__` / venv) — aligns with MCP `zip_pack` excludes. **Before upload**, clear FIX-39 (persistent data under `plugin_data/<plugin_name>/` only) — Cloud automated security review (**LLM Guard**) rejects data-root writes even when malicious/suspicious counts are 0. <!-- Source: plugin-publish.md / v4.26.8 + marketplace LLM Guard -->
-- Per-plugin log level: Dashboard + plugin API `PUT /api/v1/plugins/{id}/log-level` with body `{"level": "DEBUG"|"INFO"|...|null}` (null = follow global); `log_level` also appears on plugin config GET (source ≥4.26.8 #9342; **in public OpenAPI since 4.27.0**; **re-verified on 4.28.1**) <!-- Source: v4.26.8 source / 4.27.0 spec / 4.28.1 runtime -->
+- Per-plugin log level: Dashboard + plugin API `PUT /api/v1/plugins/{plugin_id}/log-level` with body `{"level": "DEBUG"|"INFO"|...|null}` (null = follow global); `log_level` also appears on plugin config GET (source ≥4.26.8 #9342; **in public OpenAPI since 4.27.0**; **re-verified on 4.28.1**) <!-- Source: v4.26.8 source / 4.27.0 spec / 4.28.1 runtime -->
 - Prefer official recommended Python **3.12** for development; skill minimum remains 3.10 for tooling <!-- Source: docs 4.26.2 -->
 
 ---
@@ -484,13 +484,13 @@ Goal: stronger Star understanding **and** low token/time cost via **strict on-de
 | Task | File |
 |------|------|
 | New plugin | `plugin-development-workflow.md` |
-| **4.28 / OpenAPI / logs** | `references/astrbot-4.28-plugin-notes.md` |
+| **4.30 upgrade / breaking changes** | `references/astrbot-4.30-upgrade-notes.md` + `references/astrbot-4.30.1-upgrade-notes.md` |
 | LLM tools | `agent/tools.md` |
 | Cron | `agent/cron.md` |
 | Hooks | `agent/hooks.md` |
 | Config / `_conf_schema` | `references/conf-schema.md` |
 | WebUI Views (4.30+) | `webui/plugin-views.md` |
-| WebUI Pages (4.25.3–4.28.x) | `webui/plugin-pages.md` |
+| Legacy Pages → Views migration card | `webui/plugin-pages.md` |
 | Split main.py | `references/modular-split.md` |
 | Platform adapter | `platform_adapters/adapter_interface.md` |
 | Storage | `storage_utils/kv_storage.md` and/or `file_storage.md` as needed |
@@ -587,7 +587,7 @@ skill_astrbot_plugin_dev_review/
 │
 ├── webui/                                # WebUI
 │   ├── plugin-views.md                   # Views `views/` — AstrBot >=4.29 (primary)
-│   └── plugin-pages.md                   # Pages `pages/` — 4.25.3–4.28.x (+ migration)
+│   └── plugin-pages.md                   # Legacy `pages/` → Views migration card only
 │
 ├── references/                           # Reference documentation
 │   ├── core-concepts.md                  # Core API index

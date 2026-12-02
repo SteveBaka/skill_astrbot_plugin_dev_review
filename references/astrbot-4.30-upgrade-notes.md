@@ -255,7 +255,35 @@ async def run_turn(self, *, umo: str, input_message: Sequence[InputComponent],
 `session_id` is a **deprecated alias** for `conversation_id`; passing both with different
 values raises `ValueError`.
 
-## 10. Checklist for plugin authors
+## 10. Pre-4.30 history — kept only where it still shapes 4.30 behaviour
+
+This skill targets 4.30+ only, so the 4.28-era notes file was folded away. The facts that
+still matter are these; everything else about 4.25–4.28 is history with no bearing on code
+you write today.
+
+**Optional-endpoint degradation is still how the MCP behaves.** `openapi_caps.py` resolves
+each optional capability in this order: live `openapi.json` of the running instance →
+the shipped snapshot → the core version. A capability that the instance does not expose is
+reported as `unsupported` / `openapi_unsupported` with `degraded=true` — treat it as an
+environment fact, never as an agent bug, and fall back to the named tool. On 4.30+ every
+plugin-lifecycle endpoint this skill uses is present, so degradation should not fire; if it
+does, the instance is worth inspecting rather than working around.
+
+**Scheme A install staleness (still live).** `install/upload` refreshes `metadata.version`
+in the plugin list after a successful re-upload, so `install_path` does **not** report
+`possible_stale_install` when the version changed. What still bites is the **failed list**:
+a plugin that is only in `plugins/failed` blocks every later mutation with a generic
+`插件操作失败`. Clear it with `plugin_failed_remove(confirm=true)` before re-uploading;
+`force_refresh` does not clear failed-list-only entries.
+
+**Two surfaces that never existed** — if you see either in old code or old blogs, it is
+not something 4.30 renamed:
+
+- `_page.json` — page metadata has always lived in `.astrbot-plugin/i18n/<locale>.json`;
+- `context.get_locales()` (plural) — the API is `get_locale(...)`; the plural in the 4.30
+  changelog is a typo.
+
+## 11. Checklist for plugin authors
 
 1. Pin `astrbot_version: ">=4.30,<5"` and state the Python 3.12 requirement.
 2. If you ship `views/`, declare `views:` in `metadata.yaml`. A full mapping with an explicit

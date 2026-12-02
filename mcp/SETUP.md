@@ -182,7 +182,7 @@ Configure on the **MCP host** (`env` next to the server entry in `kilo.jsonc` / 
 | `ASTRBOT_CHAT_CONFIG_NAME` | no | default `plugin_dev_skill` |
 | `ASTRBOT_CHAT_SMOKE_SESSION_ID` | no | fixed smoke session id (default `mcp-smoke-<username>`) |
 | `ASTRBOT_CHAT_SMOKE_DEADLINE` | no | overall cap for one chat probe in seconds (default `25`, kept under a typical MCP client window; `0` disables the client-window clamp) |
-| `ASTRBOT_EXPECT_CORE` | no | expected core version, e.g. `4.30`. When set, `runtime_info` reports `core_version.satisfied`. **Best-effort only**: `/stats/version` requires the `system` scope, which this skill deliberately does not request, so a 403 leaves the result `unknown` rather than claiming a mismatch |
+| `ASTRBOT_EXPECT_CORE` | no | expected core version, e.g. `4.30`. When set, `runtime_info` reports `core_version.satisfied`. **Best-effort only**: `/stats/version` requires the `system` scope, which this skill deliberately does not request, so a 403 leaves the result `unknown` rather than claiming a mismatch. The path is also **absent from the published OpenAPI** (`system` scope is not exposed there) while still existing at runtime — a missing entry is not evidence that the probe is gone |
 | `ASTRBOT_STRICT_VERSION` | no | `true` marks a *confirmed* version mismatch as blocking. Because the probe usually 403s, do not rely on this as a hard gate — confirm the core version with the user (Dashboard → About) |
 | `ASTRBOT_ERROR_KB` | no | error-fingerprint store path (gitignored); install/smoke failures auto-record desensitized fingerprints |
 | `ASTRBOT_DEV_WORKSPACE` | no | scaffold staging dir (default `~/.astrbot_skill_workspace`; never cwd) |
@@ -396,7 +396,7 @@ Env extras: `ASTRBOT_ALLOW_CHAT_PROBE`, `ASTRBOT_CHAT_USERNAME`, `ASTRBOT_CHAT_C
 
 | Endpoint | Scope | Gate |
 |---|---|---|
-| `DELETE /api/v1/chat/sessions/{id}` | `chat` | `session.creator == auth identity` — an API key **always** loses for username-owned sessions |
+| `DELETE /api/v1/chat/sessions/{session_id}` | `chat` | `session.creator == auth identity` — an API key **always** loses for username-owned sessions |
 | `GET/DELETE /api/v1/conversations/{cid}` | `data` | **no creator check**; `user_id` is a request parameter |
 
 So the chat session row can stay blocked while the **user-visible conversation is still
@@ -405,7 +405,7 @@ removable**. Verified live on 4.30.0: the conversation delete returns 200 and a 
 owner's WebChat list until they delete it there (`batch-delete` also refuses it with
 `permission denied`). `chat_sessions_cleanup` therefore does:
 
-1. `DELETE /chat/sessions/{id}` (works only for key-owned sessions);
+1. `DELETE /chat/sessions/{session_id}` (works only for key-owned sessions);
 2. if refused → `GET /conversations?platforms=webchat` to find the real **`cid`**
    (a conversation uuid — **not** the session id), then
    `DELETE /conversations/{cid}?user_id=<umo>`;
@@ -426,7 +426,7 @@ Dashboard user filter can't see). So `smoke_suite(auto_cleanup=True)` and
 | Step | What happens |
 |---|---|
 | 1 | collects this run's session id **plus** older `mcp-smoke-*` sessions of the owner (found by listing) |
-| 2 | tries `DELETE /chat/sessions/{id}` (succeeds only for key-owned sessions) |
+| 2 | tries `DELETE /chat/sessions/{session_id}` (succeeds only for key-owned sessions) |
 | 3 | falls back to `GET /conversations` → `DELETE /conversations/{cid}` for whatever survived |
 | 4 | re-lists and verifies; reports `cleaned`, `stale_discovered`, `failures` |
 
@@ -523,7 +523,7 @@ MCP **SSE server inside the AstrBot process** that reads the shared in-process
 
 | Piece | Value |
 |-------|-------|
-| SSE endpoint | `http://<astrbot>:6185/api/v1/plugins/extensions/astrbot_plugin_mcp_logs_bridge/sse` |
+| SSE endpoint | `http://<astrbot>:6185/api/v1/plugins/extensions/astrbot_plugin_mcp_logs_bridge/sse` (**plugin-owned route**: the spec only declares the wildcard proxy `/plugins/extensions/{plugin_path}`, so `/sse` and `/messages` will not appear in `openapi.json` — that is expected, not drift) |
 | Message endpoint | same path with `/messages` (JSON-RPC POST) |
 | Auth (AstrBot layer) | plugin-scope API key via `X-API-Key` header (both endpoints) |
 | Auth (shared token, recommended) | `X-MCP-Token` must equal the plugin's `auth_token` (config) or `ASTRBOT_LOG_MCP_TOKEN` (env inside AstrBot) — **set it on both sides** to avoid accidentally talking to the wrong bridge |

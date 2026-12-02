@@ -34,16 +34,16 @@ def test_version_at_least():
 
 
 def test_feature_status_old_core_degrades_even_with_snapshot():
-    """Docs snapshot must not make an old running core look capable."""
-    st = feature_status("install_url", client=None, running_version="4.26.8", use_live=False)
+    """The snapshot lists the path, but a pre-4.30 core is out of skill scope."""
+    st = feature_status("install_url", client=None, running_version="4.29.4", use_live=False)
     assert st["status"] == "unsupported"
     assert st.get("degraded") is True
     assert st.get("error_kind") == "core_version_too_old"
-    assert st.get("fallback")
+    assert st.get("min_core") == "4.30"
 
 
 def test_feature_status_new_core_supported():
-    st = feature_status("install_url", client=None, running_version="4.28.1", use_live=False)
+    st = feature_status("install_url", client=None, running_version="4.30.1", use_live=False)
     assert st["status"] == "supported"
     assert st.get("degraded") in (None, False)
 

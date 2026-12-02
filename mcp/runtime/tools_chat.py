@@ -58,7 +58,7 @@ DEFAULT_EVENT_LIMIT = 40
 SMOKE_SESSION_PREFIX = "mcp-smoke-"
 
 # AstrBot builds an API-key caller's auth identity as f"{API_KEY_USERNAME_PREFIX}{key_id}"
-# (core: astrbot/core/workspace.py). DELETE /chat/sessions/{id} requires
+# (core: astrbot/core/workspace.py). DELETE /chat/sessions/{session_id} requires
 # session.creator == that identity, so a smoke session is auto-deletable only when it was
 # created under this exact owner string.
 API_KEY_OWNER_PREFIX = "api_key:"
@@ -138,7 +138,7 @@ def _delete_smoke_conversations(
 ) -> dict[str, Any]:
     """Remove the user-visible conversation(s) of smoke sessions via the `data` scope.
 
-    `DELETE /api/v1/chat/sessions/{id}` is creator-gated, so an API key can never
+    `DELETE /api/v1/chat/sessions/{session_id}` is creator-gated, so an API key can never
     remove a session owned by a WebChat username. The conversation endpoints differ:
     they take `user_id`/`cid` as parameters and need only the `data` scope
     (astrbot/dashboard/api/conversations.py), which is what the Dashboard itself uses.
@@ -293,7 +293,7 @@ def _dumps(obj: Any) -> str:
 def _cleanup_policy(client: AstrBotClient, owner: str, sid: str) -> dict[str, Any]:
     """Report whether this smoke session can be auto-deleted by the same API key.
 
-    Verified server-side rule: DELETE /chat/sessions/{id} rejects unless
+    Verified server-side rule: DELETE /chat/sessions/{session_id} rejects unless
     ``session.creator == auth identity``, and an API key's identity is
     ``api_key:<key_id>``. A session is therefore auto-deletable only when it was
     created under that exact owner string — never assume, because a wrong owner

@@ -30,8 +30,10 @@ PLUGIN_NAME_RE = re.compile(r"^astrbot_plugin_[a-z0-9_]+$")
 # Raise further only when templates actually depend on newer-only APIs.
 SCAFFOLD_ASTRBOT_VERSION = ">=4.30,<5"
 OFFICIAL_TEACHING_ASTRBOT_VERSION = ">=4.16,<5"
-# Production cores where skill contracts were smoke-tested
-SKILL_VALIDATED_CORES = ("4.27.4", "4.28.1", "4.29.0", "4.30.0", "4.30.1")
+# Production cores where skill contracts were smoke-tested. Only 4.30+ counts: the skill
+# and its MCP no longer target anything older (SKILL.md § Compatibility), so listing a 4.2x
+# core here would advertise support that codegen actively refuses to provide.
+SKILL_VALIDATED_CORES = ("4.30.0", "4.30.1", "4.30.2")
 
 # ── FIX-00 import contracts ────────────────────────────────────
 

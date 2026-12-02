@@ -18,7 +18,7 @@ This directory is a **complete skill system** for AstrBot plugin development wit
    - **chat_probe message**: always use the **plugin's own command**; `/plugin_help` to discover when unsure; never hardcode `/ttsinfo` (mimo_tts only)
    - **Staging → install (no hand-copy)**: `scaffold_plugin` output_dir is staging only (default `ASTRBOT_DEV_WORKSPACE` / `~/.astrbot_skill_workspace`, never cwd). Upload via `install_path`; installed path is always `<data>/plugins/<root_dir_name>/`. Never tell the user to copy files into `/AstrBot/<name>/`. Deliver full files (incl. `_conf_schema.json` when the plugin uses `config`) via `extra_files_json`, else `config_set` 400s "没有注册配置"
    - **Install failure order**: check `plugin_failed` first. Plugin only in failed list + generic `插件操作失败` → **stale failed record** blocks all mutations — remove it with `plugin_failed_remove(confirm=true)` (or `install_path(clear_failed=true)`), then re-upload. `force_refresh` does NOT clear failed-list-only entries. Adapter "未通过 Star 注册" → missing `Star` subclass (FIX-30, dual registration).
-   - **WebChat session cleanup**: webchat-only + confirms; two endpoints with different gates — `DELETE /chat/sessions/{id}` is `creator`-gated (API key loses), `DELETE /conversations/{cid}` is `data`-scope without a creator check; only `mcp-smoke-*` ids ever reach the latter. Deletion needs mutations (auto-cleanup then reports `skipped=mutations_disabled`)
+   - **WebChat session cleanup**: webchat-only + confirms; two endpoints with different gates — `DELETE /chat/sessions/{session_id}` is `creator`-gated (API key loses), `DELETE /conversations/{cid}` is `data`-scope without a creator check; only `mcp-smoke-*` ids ever reach the latter. Deletion needs mutations (auto-cleanup then reports `skipped=mutations_disabled`)
    - **Privacy**: do not auto-read plugin/AstrBot configs unless user names the keys; post-install = Dashboard hints only
    - After first code output: **Phase A** review (prefer `review_path` + targeted FIX reads)
    - After feature-complete or user audit: **Phase B** full-tree review
@@ -29,8 +29,7 @@ This directory is a **complete skill system** for AstrBot plugin development wit
 | Task | Read |
 |------|------|
 | Create a plugin | `plugin-development-workflow.md` |
-| **4.30 upgrade / breaking changes** | `references/astrbot-4.30-upgrade-notes.md` |
-| **4.28 / OpenAPI / log bridge** | `references/astrbot-4.28-plugin-notes.md` |
+| **4.30 upgrade / breaking changes** | `references/astrbot-4.30-upgrade-notes.md` + `references/astrbot-4.30.1-upgrade-notes.md` |
 | Pick plugin type | `plugin-types/README.md` |
 | Check import paths | `review/main-file-checklist.md` §1 |
 | Review code | `review/review-workflow.md` |
@@ -38,7 +37,7 @@ This directory is a **complete skill system** for AstrBot plugin development wit
 | LLM tools | `agent/tools.md` |
 | Cron jobs | `agent/cron.md` |
 | **WebUI views (4.30+)** | `webui/plugin-views.md` |
-| WebUI pages (4.25.3–4.28.x) | `webui/plugin-pages.md` |
+| Legacy Pages → Views migration card | `webui/plugin-pages.md` |
 | Platform adapter | `platform_adapters/adapter_interface.md` |
 
 ## Official AstrBot Docs (authority)

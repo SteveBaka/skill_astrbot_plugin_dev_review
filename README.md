@@ -284,14 +284,14 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 | 接口 | scope | 门禁 |
 |---|---|---|
-| `DELETE /api/v1/chat/sessions/{id}` | `chat` | `creator == 认证身份`（API Key 身份是 `api_key:<key_id>`，故**删不掉** Dashboard 用户的会话） |
+| `DELETE /api/v1/chat/sessions/{session_id}` | `chat` | `creator == 认证身份`（API Key 身份是 `api_key:<key_id>`，故**删不掉** Dashboard 用户的会话） |
 | `GET/DELETE /api/v1/conversations/{cid}` | `data` | **无 creator 校验**，`user_id` 由调用方提供 |
 
 因此「会话行删不掉」与「用户可见对话能删」可以同时成立。本 MCP 据此设计：
 
 - 所有 smoke 复用**同一条**会话 `mcp-smoke-<owner>`，不再累积
 - **自动清理（默认开启）**：`smoke_suite(auto_cleanup=true)` 在跑完后——**包括中途失败、提前返回、插件未启用等所有出口**——清理本次会话，**并顺带排空该 owner 遗留的旧 `mcp-smoke-*`**（崩溃/中断留下的痕迹）。于是反复 smoke 是**自净的闭环**，而不是缓慢堆积
-- 删除分三步：先试 `chat/sessions/{id}`；被拒则 `GET /conversations` 查出真实 `cid`，再 `DELETE /conversations/{cid}`；**最后重新列表复验**（该接口对不存在的 cid 也返回 200，不复验会误报成功）
+- 删除分三步：先试 `chat/sessions/{session_id}`；被拒则 `GET /conversations` 查出真实 `cid`，再 `DELETE /conversations/{cid}`；**最后重新列表复验**（该接口对不存在的 cid 也返回 200，不复验会误报成功）
 - **删除属写操作**，需 `ASTRBOT_ALLOW_MUTATIONS=true`；未开启时报告 `cleanup.skipped=mutations_disabled` 并给出提示，**不影响 smoke 判定结果**——只读环境不会因为探测而突然开始删东西
 - **硬边界**：只有 `mcp-smoke-*` 会话会进入 `data` scope 删除；真实用户对话永不触碰
 - `auto_cleanup=false` 可保留会话以便手工排查
@@ -312,7 +312,7 @@ AstrBot 的公开 OpenAPI **没有** API Key 可用的日志接口（`/logs/hist
 
 | 环境变量 | 默认 | 作用 |
 |----------|------|------|
-| `ASTRBOT_LOG_MCP_URL` | 空 | **必须显式设置**才启用日志桥（如 `http://<astrbot>:6185/api/v1/plugins/extensions/astrbot_plugin_mcp_logs_bridge/sse`）；未设置 ⇒ 工具不注册、不调用 |
+| `ASTRBOT_LOG_MCP_URL` | 空 | **必须显式设置**才启用日志桥（如 `http://<astrbot>:6185/api/v1/plugins/extensions/astrbot_plugin_mcp_logs_bridge/sse`；`/sse` 与 `/messages` 是**插件自己注册**的路由，官方 OpenAPI 只声明了通配的 `/plugins/extensions/{plugin_path}` 代理，所以在 spec 里搜不到它们属于正常）；未设置 ⇒ 工具不注册、不调用 |
 | `ASTRBOT_LOG_MCP_TOKEN` | 空 | 双向共享令牌（`X-MCP-Token`），须与插件 `auth_token`（或 AstrBot 内 env）相同 |
 | `ASTRBOT_LOG_MCP_TIMEOUT` | `15` | 单次日志读取超时（秒） |
 
