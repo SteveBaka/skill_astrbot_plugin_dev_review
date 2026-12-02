@@ -941,10 +941,12 @@ class MyPlugin(Star):
         self.wxid_cache = self.data_dir / "bot_wxid"
 
 # ✅ FIX — adapter / manual (still under plugin_data)
-from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+from pathlib import Path
+from astrbot.api.util import get_astrbot_plugin_data_path
 
 def _plugin_data_dir(plugin_name: str):
-    p = get_astrbot_data_path() / "plugin_data" / plugin_name
+    # get_astrbot_plugin_data_path() stops at the `plugin_data` level — the name is yours to add
+    p = Path(get_astrbot_plugin_data_path()) / plugin_name
     p.mkdir(parents=True, exist_ok=True)
     return p
 

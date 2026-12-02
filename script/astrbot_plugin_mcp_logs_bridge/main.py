@@ -128,7 +128,7 @@ class MCPLogsBridge(Star):
 
     def _default_log_path(self):
         try:
-            from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+            from astrbot.api.util import get_astrbot_data_path
 
             return os.path.join(get_astrbot_data_path(), "logs", "astrbot.log")
         except Exception:
@@ -145,7 +145,7 @@ class MCPLogsBridge(Star):
         if os.path.isabs(configured):
             return configured
         try:
-            from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+            from astrbot.api.util import get_astrbot_data_path
 
             return os.path.join(get_astrbot_data_path(), configured)
         except Exception:
