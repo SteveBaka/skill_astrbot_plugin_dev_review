@@ -207,6 +207,76 @@ class TestStructureRules:
         assert "FIX-39" not in _rules(report, "error")
 
 
+class TestFIX39DataRootResolution:
+    """FIX-39 must follow the value, not just match a literal next to the call."""
+
+    @staticmethod
+    def _scan(src: str):
+        import ast
+
+        from runtime.review_static import scan_data_root_paths
+
+        return scan_data_root_paths("main.py", ast.parse(src))
+
+    @staticmethod
+    def _flagged(findings) -> set[str]:
+        return {f.severity for f in findings}
+
+    def test_assign_then_join_is_still_a_data_root_hit(self):
+        found = self._scan(
+            "from astrbot.api.util import get_astrbot_data_path\n"
+            "root = get_astrbot_data_path()\n"
+            "cache = root / 'cache.json'\n"
+        )
+        assert "warning" in self._flagged(found)
+
+    def test_path_wrapped_root_is_resolved(self):
+        found = self._scan(
+            "from pathlib import Path\n"
+            "from astrbot.api.util import get_astrbot_data_path\n"
+            "p = Path(get_astrbot_data_path()) / 'cache.json'\n"
+        )
+        assert "warning" in self._flagged(found)
+
+    def test_variable_segment_reports_unverified_instead_of_passing(self):
+        for seg in ("fname", "f'{n}.json'"):
+            found = self._scan(
+                "from astrbot.api.util import get_astrbot_data_path\n"
+                f"p = get_astrbot_data_path() / {seg}\n"
+            )
+            assert "info" in self._flagged(found), seg
+            assert "warning" not in self._flagged(found), seg
+
+    def test_join_with_variable_segment_reports_unverified(self):
+        found = self._scan(
+            "import os\n"
+            "from astrbot.api.util import get_astrbot_data_path\n"
+            "p = os.path.join(get_astrbot_data_path(), name)\n"
+        )
+        assert "info" in self._flagged(found)
+
+    def test_public_helpers_are_clean(self):
+        src = (
+            "import os\n"
+            "from pathlib import Path\n"
+            "from astrbot.api.star import StarTools\n"
+            "from astrbot.api.util import get_astrbot_data_path, get_astrbot_plugin_data_path\n"
+            "a = StarTools.get_data_dir() / 'c.json'\n"
+            "b = StarTools.get_data_dir('astrbot_plugin_x') / 'c.json'\n"
+            "c = Path(get_astrbot_data_path()) / 'plugin_data' / 'astrbot_plugin_x' / 'c.json'\n"
+            "d = Path(get_astrbot_plugin_data_path()) / 'astrbot_plugin_x' / 'c.json'\n"
+            "e = os.path.join(get_astrbot_data_path(), 'logs', 'astrbot.log')\n"
+        )
+        assert not self._scan(src)
+
+    def test_plugin_data_level_without_a_literal_reports_unverified(self):
+        found = self._scan(
+            "from astrbot.api.util import get_astrbot_plugin_data_path\n"
+            "p = get_astrbot_plugin_data_path() / name\n"
+        )
+        assert "info" in self._flagged(found)
+
+
 # ── metadata / requirements ────────────────────────────────────
 
 

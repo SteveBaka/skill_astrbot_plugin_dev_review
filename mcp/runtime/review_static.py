@@ -58,6 +58,14 @@ def _is_data_path_call(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and _call_func_name(node.func) == "get_astrbot_data_path"
 
 
+def _node_text(node: ast.AST) -> str:
+    """Short source-ish text for a node; `ast.unparse` is 3.9+ but tooling allows 3.10."""
+    try:
+        return ast.unparse(node)
+    except Exception:  # noqa: BLE001 — message text must never break the scan
+        return type(node).__name__
+
+
 def _const_str(node: ast.AST) -> str | None:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
@@ -255,57 +263,166 @@ def scan_llm_tool_decorator_kwargs(rel: str, tree: ast.AST) -> list[Finding]:
     return findings
 
 
-def scan_data_root_paths(rel: str, tree: ast.AST) -> list[Finding]:
-    """FIX-39: plugin-owned files joined under the AstrBot data root.
+# Names that yield the AstrBot *data root*, i.e. `<data>/` — never a plugin directory.
+_DATA_ROOT_CALLS = frozenset({"get_astrbot_data_path"})
+# Names that yield the `plugin_data` level — still missing the plugin name.
+_PLUGIN_DATA_LEVEL_CALLS = frozenset({"get_astrbot_plugin_data_path"})
+# `StarTools.get_data_dir(...)` already returns `<data>/plugin_data/<plugin_name>`.
+_PLUGIN_DIR_CALLS = frozenset({"get_data_dir"})
 
-    Detects os.path.join(get_astrbot_data_path(), "name") and
-    get_astrbot_data_path() / "name" when the first segment is not
-    plugin_data / a known system dir. Marketplace LLM Guard rejects these.
+
+def _data_root_kind(node: ast.AST, aliases: dict[str, str]) -> str | None:
+    """Classify an expression whose value is a path under `data/`.
+
+    Returns ``"data"`` (the data root), ``"plugin_data"`` (the plugin_data level) or
+    ``None`` when the expression says nothing about the data root. Aliases are resolved
+    one hop deep, which covers the ``root = get_astrbot_data_path()`` style that the
+    previous literal-only matcher missed.
+    """
+    if isinstance(node, ast.Call):
+        fname = _call_func_name(node.func)
+        if fname in _DATA_ROOT_CALLS:
+            return "data"
+        if fname in _PLUGIN_DATA_LEVEL_CALLS:
+            return "plugin_data"
+        if fname == "Path" and node.args:
+            return _data_root_kind(node.args[0], aliases)
+        return None
+    if isinstance(node, ast.Name):
+        return aliases.get(node.id)
+    return None
+
+
+def _scan_data_root_paths(rel: str, tree: ast.AST) -> list[Finding]:
+    """FIX-39: plugin files placed on the AstrBot data root instead of plugin_data.
+
+    Three outcomes, because the old literal-only matcher silently skipped most real
+    code (assign-then-join, `Path(...)`, f-strings) and so passed builds that would be
+    rejected by marketplace LLM Guard:
+
+    * ``warning`` — a literal first segment that is not a known system dir, i.e. a file
+      that provably lands on the data root;
+    * ``info`` — the data root is used but the segment cannot be resolved statically
+      (variable, f-string, `Path(__file__)` tricks). Reported so a reviewer looks,
+      rather than passing silently;
+    * nothing — the path goes through `plugin_data`, `StarTools.get_data_dir()`, or a
+      core system dir that plugins may read.
     """
     findings: list[Finding] = []
     hint = (
-        "Store plugin persistent files under data/plugin_data/<plugin_name>/ "
-        "(StarTools.get_data_dir() or get_astrbot_data_path()/plugin_data/<name>/). "
-        "Data-root bare files fail marketplace LLM Guard (FIX-39)."
+        "Store plugin persistent files under data/plugin_data/<plugin_name>/ — "
+        "StarTools.get_data_dir(), StarTools.get_data_dir(plugin_name), or "
+        "Path(get_astrbot_plugin_data_path()) / plugin_name. Data-root bare files fail "
+        "marketplace LLM Guard (FIX-39)."
+    )
+    unresolved_hint = (
+        "The data root is joined with a segment that cannot be resolved statically. "
+        "Persistent plugin files must land under data/plugin_data/<plugin_name>/; if this "
+        "path does not, move it (FIX-39). Reads of core dirs (logs/, config/) are fine."
     )
 
-    def flag(line: int, literal: str) -> None:
+    # One hop of aliasing is enough: `root = get_astrbot_data_path()` then `root / "x"`.
+    # Deeper chains are rare and the fallback below still reports them as unresolved.
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.AST):
+            continue
+        value = node.value
+        if isinstance(value, ast.Call) and _call_func_name(value.func) == "Path" and value.args:
+            value = value.args[0]
+        if isinstance(value, ast.Call):
+            fname = _call_func_name(value.func)
+            if fname in _DATA_ROOT_CALLS:
+                kind = "data"
+            elif fname in _PLUGIN_DATA_LEVEL_CALLS:
+                kind = "plugin_data"
+            else:
+                continue
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    aliases[target.id] = kind
+
+    def judge(seg_node: ast.AST | None, line: int, shown: str, *, plugin_data_ok: bool) -> None:
+        if seg_node is None:
+            findings.append(
+                Finding(
+                    "FIX-39",
+                    "info",
+                    rel,
+                    line,
+                    "`get_astrbot_data_path()` result is passed around without a static "
+                    "segment — cannot verify it lands in plugin_data",
+                    unresolved_hint,
+                )
+            )
+            return
+        lit = _const_str(seg_node)
+        if lit is None:
+            findings.append(
+                Finding(
+                    "FIX-39",
+                    "info",
+                    rel,
+                    line,
+                    f"data-root path joined with non-literal `{shown}` — cannot verify "
+                    "it lands in plugin_data",
+                    unresolved_hint,
+                )
+            )
+            return
+        first = _first_path_segment(lit)
+        if first == "plugin_data" and plugin_data_ok:
+            return
+        if first in _DATA_PATH_OK_ROOTS and first != "plugin_data":
+            return
+        if first in (None, "."):
+            return
         findings.append(
             Finding(
                 "FIX-39",
                 "warning",
                 rel,
                 line,
-                f"`get_astrbot_data_path()` joined with `{literal}` — "
-                "plugin file would land on the AstrBot data root",
+                f"`get_astrbot_data_path()` joined with `{lit}` — plugin file would land "
+                "on the AstrBot data root",
                 hint,
             )
         )
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            fname = _call_func_name(node.func)
-            if fname in ("join", "os.path.join") or (
-                isinstance(node.func, ast.Attribute) and node.func.attr == "join"
-            ):
-                args = list(node.args)
-                if args and _is_data_path_call(args[0]):
-                    for arg in args[1:]:
-                        lit = _const_str(arg)
-                        if lit is None:
-                            continue
-                        seg = _first_path_segment(lit)
-                        if seg and seg not in (".",) and seg not in _DATA_PATH_OK_ROOTS:
-                            flag(node.lineno, lit)
-                        break
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            if _is_data_path_call(node.left):
+        # os.path.join(root, seg, ...) / posixpath.join(...)
+        if isinstance(node, ast.Call) and _call_func_name(node.func) == "join":
+            args = list(node.args)
+            if len(args) >= 2:
+                kind = _data_root_kind(args[0], aliases)
+                if kind == "data":
+                    judge(args[1], node.lineno, _node_text(args[1]), plugin_data_ok=True)
+                elif kind == "plugin_data" and _const_str(args[1]) is None:
+                    # identical judgement to the `/` form below: a literal cannot be told
+                    # apart from a plugin name, but a variable certainly is not one
+                    judge(args[1], node.lineno, _node_text(args[1]), plugin_data_ok=True)
+
+        # root / "seg" / ...  (left-assoc: the innermost division carries the root)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            kind = _data_root_kind(node.left, aliases)
+            if kind == "data":
+                judge(node.right, node.lineno, _node_text(node.right), plugin_data_ok=True)
+            elif kind == "plugin_data":
+                # `plugin_data/<plugin_name>/…` and `plugin_data/<file>` are the same AST,
+                # so only a non-literal first segment is clearly unverifiable. A literal
+                # cannot be told apart from a plugin name without guessing, and a wrong
+                # guess here is a false positive on correct code.
                 lit = _const_str(node.right)
-                if lit is not None:
-                    seg = _first_path_segment(lit)
-                    if seg and seg not in (".",) and seg not in _DATA_PATH_OK_ROOTS:
-                        flag(node.lineno, lit)
+                if lit is None:
+                    judge(node.right, node.lineno, _node_text(node.right), plugin_data_ok=True)
+
+        # `StarTools.get_data_dir(...)` needs no check: core appends the plugin name.
     return findings
+
+
+def scan_data_root_paths(rel: str, tree: ast.AST) -> list[Finding]:
+    """FIX-39 entry point (see `_scan_data_root_paths` for the three-tier rules)."""
+    return _scan_data_root_paths(rel, tree)
 
 
 @dataclass

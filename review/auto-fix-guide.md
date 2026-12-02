@@ -953,16 +953,23 @@ def _plugin_data_dir(plugin_name: str):
 cache = _plugin_data_dir("astrbot_plugin_flowbot_adapter") / "bot_wxid"
 ```
 
-**Reviewer**: `review_path` flags `FIX-39` (warning) when
-`get_astrbot_data_path()` is joined with a first path segment that is **not**
-`plugin_data` / a known system dir (`logs`, `metadata`, `plugins`, `config`).
-Manual assign-then-join (`root = get_astrbot_data_path(); … root / "x"`) is
-still Phase A/B checklist work — prefer `StarTools.get_data_dir()` so the
-pattern is obvious.
+**Reviewer**: `review_path` resolves the *value*, not just the call site, so
+assign-then-join (`root = get_astrbot_data_path(); … root / "x"`), `Path(...)` wrapping and
+`os.path.join` are all followed one alias hop deep. Three outcomes:
 
-**Pre-publish**: before Cloud marketplace upload, grep for
-`get_astrbot_data_path` and confirm every plugin-owned write stays under
-`plugin_data/<plugin_name>/`.
+| Outcome | When | Why |
+|---|---|---|
+| `warning` | the data root is joined with a literal first segment that is neither `plugin_data` nor a core system dir | the file provably lands on the data root |
+| `info` | the data root is joined with a **non-literal** segment (variable, f-string) | cannot be verified statically — a silent pass here is how the original flowbot case got through |
+| clean | `plugin_data/…`, `StarTools.get_data_dir(...)`, or a core system dir | correct or read-only |
+
+A literal first segment after `get_astrbot_plugin_data_path()` is deliberately **not**
+flagged: `plugin_data/<plugin_name>` and `plugin_data/<file>` are the same AST, and guessing
+"this literal looks like a plugin name" produces false positives on correct code.
+
+**Pre-publish**: before Cloud marketplace upload, grep for `get_astrbot_data_path` and confirm
+every plugin-owned write stays under `plugin_data/<plugin_name>/`; resolve every `FIX-39`
+info the reviewer emitted.
 
 ---
 
