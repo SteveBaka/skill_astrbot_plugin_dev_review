@@ -190,7 +190,7 @@ After type selection, fetch only what you need from `docs/en/dev/star/guides/` (
 | i18n | `star/guides/plugin-i18n.md` |
 | Platform adapter | `plugin-platform-adapter.md` (not under guides/) |
 
-Also re-check changelog behavior for target version (e.g. ≥4.26.x tool enable vs plugin enable, KV on uninstall).
+Also re-check changelog behavior for the target version (tool enable vs plugin enable, KV on uninstall).
 
 ### Step 2: Scaffold & Implement
 
@@ -301,7 +301,7 @@ Pipeline steps A→B always use: `metadata-validation` → `main-file-checklist`
 ### Review Principles
 
 1. **Official docs + current version behavior are authoritative** — re-verify APIs against `star/plugin-new.md` + relevant guides; defer to official docs on conflict. Do **not** treat legacy `plugin.md` as source.
-2. **Also verify runtime behaviors** (v4.26.x+): plugin enable ≠ tool enable; uninstall clears plugin KV; schema may have UTF-8 BOM; handler binding is idempotent (still avoid double-register). On **≥4.26.8**: conf dict defaults mapped; local upload hang fixed; per-plugin log level available; publish via AstrBot Cloud (ZIP ≤16MB).
+2. **Also verify runtime behaviors**: plugin enable ≠ tool enable; uninstall clears plugin KV; schema may have a UTF-8 BOM; handler binding is idempotent (still avoid double-register). Conf dict defaults mapped; local upload hang fixed; per-plugin log level available; publish via AstrBot Cloud (ZIP ≤16MB).
 3. **Phase A fails closed** — do not claim "ready to install" if any 🔴 remains.
 4. **Report only issues** — skip passing checks. If none: `✅ PASS — Phase A/B — 0 issues in N files.`
 5. **Severity**: 🔴 CRITICAL / 🟡 WARNING / 🔵 INFO
@@ -440,7 +440,7 @@ Pipeline steps A→B always use: `metadata-validation` → `main-file-checklist`
 - `support_platforms` field: list of platform keys (e.g., `telegram`, `discord`, `aiocqhttp`) <!-- Source: plugin-new.md -->
 - `astrbot_version` field: PEP 440 format, no `v` prefix. **Skill scaffold default: `">=4.30,<5"`** (matches generated contracts). Official docs examples may show `">=4.16,<5"` — use that **only** for plugins that stay on the ancient public surface (Star + command + logger) and were verified on older cores. **4.30+ requires Python ≥3.12 at runtime.** Do not invent `v` prefixes. <!-- Source: plugin-new.md + skill contract floor -->
 - `skills/` directory: bundle Skill definitions with plugin; auto-registered by AstrBot <!-- Source: plugin-new.md -->
-- **Dashboard (AstrBot ≥4.28)**: WebUI redesigned — logs / traces / conversations / data under **Data & Logs**; **Agent Runner is no longer a standalone provider page** (settings live on each **profile**). Post-install hints still point at Plugins + WebChat profile `plugin_dev_skill`; when coaching users on 4.28 UI, use the new profile-centric layout. <!-- Source: v4.28.0 release #9820/#9821/#9846 -->
+- **Dashboard**: logs / traces / conversations / data live under **Data & Logs**; **Agent Runner is no longer a standalone provider page** (settings live on each **profile**). Post-install hints still point at Plugins + WebChat profile `plugin_dev_skill`; when coaching users on 4.28 UI, use the new profile-centric layout. <!-- Source: v4.28.0 release #9820/#9821/#9846 -->
 - **Plugin enabled ≠ every LLM tool enabled** — WebUI can disable tools independently <!-- Source: releases -->
 - Plugin uninstall clears plugin KV storage — do not assume KV survives uninstall <!-- Source: releases -->
 - `_conf_schema.json` may include a UTF-8 BOM; still prefer UTF-8 without BOM for editors <!-- Source: releases -->
@@ -586,7 +586,7 @@ skill_astrbot_plugin_dev_review/
 │   └── plugin-i18n.md                    # Internationalization
 │
 ├── webui/                                # WebUI
-│   ├── plugin-views.md                   # Views `views/` — AstrBot >=4.29 (primary)
+│   ├── plugin-views.md                   # Views `views/` — 4.30+ primary
 │   └── plugin-pages.md                   # Legacy `pages/` → Views migration card only
 │
 ├── references/                           # Reference documentation

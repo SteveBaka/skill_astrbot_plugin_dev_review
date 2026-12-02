@@ -130,8 +130,8 @@ Restart your MCP client (or Reload Window). You should see **6 docs tools** alwa
 | `plugin_config_set` | **[P1]** PUT plugin config (**mutations**) |
 | `plugin_set_enabled` | **[P1]** PATCH enable/disable (**mutations**) |
 | `plugin_reload` | **[P1]** POST reload (+ failed endpoint) (**mutations**) |
-| `plugin_log_level_get` | **[P1]** Read per-plugin log level (**read-only**, v4.27.0; returns only `log_level`, no config dump) |
-| `plugin_log_level_set` | **[P1]** Set per-plugin log level (**mutations**, v4.27.0; DEBUG/INFO/WARNING/ERROR/CRITICAL or follow-global) |
+| `plugin_log_level_get` | **[P1]** Read per-plugin log level (**read-only**; returns only `log_level`, no config dump) |
+| `plugin_log_level_set` | **[P1]** Set per-plugin log level (**mutations**; DEBUG/INFO/WARNING/ERROR/CRITICAL or follow-global) |
 | `plugin_uninstall` | **[P2]** DELETE uninstall (**mutations** + confirm; **default keep config/data**) |
 | `plugin_pack_preview` | **[P2]** Dry-run local ZIP pack (gitignore; **no upload**) |
 | `plugin_install_path` | **[P2]** Scheme A: pack → upload → enable → reload → failed (**mutations**; optional `force_refresh`) |
@@ -141,7 +141,7 @@ Restart your MCP client (or Reload Window). You should see **6 docs tools** alwa
 | `plugin_update` | **[P2+]** Plugin update API — **degrades** to Scheme A when unsupported |
 | `plugin_changelog` | **[P2+]** Changelog read — **degradable** |
 | `plugin_validate_repo` | **[P2+]** Repo validate — **degradable** |
-| `plugin_failed_remove` | **[P2]** Remove a failed-plugin record (`DELETE .../plugins/failed/{id}`, v4.27.0) — the only API that clears stale failed entries blocking all mutations (**mutations** + confirm; keep config/data by default) |
+| `plugin_failed_remove` | **[P2]** Remove a failed-plugin record (`DELETE .../plugins/failed/{id}`,.0) — the only API that clears stale failed entries blocking all mutations (**mutations** + confirm; keep config/data by default) |
 | `providers_brief` | **[P2.5]** Provider id/name list (no secrets) |
 | `config_profiles_brief` | **[P2.5]** Profile names/ids only |
 | `post_install_hints` | **[P2.5]** Dashboard checklist (no config reads) |
@@ -196,10 +196,10 @@ Configure on the **MCP host** (`env` next to the server entry in `kilo.jsonc` / 
 > message) means the WebChat profile's **provider is not configured** — fix the
 > provider in Dashboard, not the API key.
 
-### API Key scopes (AstrBot ≥4.27.0, #9503)
+### API Key scopes (#9503)
 
 AstrBot API keys use **scope** permissions (`Dashboard → 设置 → API Key → scopes`).
-The OpenAPI `x-astrbot-scope` values (4.27.0) are:
+The OpenAPI `x-astrbot-scope` values are:
 `bot` · `chat` · `config` · `data` · `file` · `im` · `mcp` · `persona` · `plugin` · `provider` · `skill`.
 
 **Recommended set for this MCP: `plugin` + `config` + `provider` + `chat`.**
@@ -213,7 +213,7 @@ The OpenAPI `x-astrbot-scope` values (4.27.0) are:
 
 **Not needed**: `bot`, `im`, `data`, `file`, `mcp`, `persona`, `skill` (no endpoints we call use them).
 
-**v4.27.0 changes to be aware of (#9503):**
+**Scope model introduced in #9503:**
 - **`config` is no longer pre-selected** when creating an API key — tick it explicitly if you use profile/config tools.
 - New **sensitive sub-scopes** (shown only where relevant in the UI):
   - `config:edit_admin` — needed **only** to change admin config (e.g. `admins_id`). This skill does not, so **not required**.
@@ -577,22 +577,13 @@ system-scope workaround is attempted (that scope is not grantable to API keys by
   `mcp/openapi_drift_baseline.json` (older-core compatibility) and is filtered out,
   so the exit code only reflects **new** drift.
   Run after each AstrBot release.
-  **v4.26.8 note (2026-07-30):** 145 paths, no delta vs prior snapshot for
-  runtime-used routes. Core also has `PUT /api/v1/plugins/{plugin_id}/log-level`
-  (`plugin` scope, body `{"level": "DEBUG"|…|null}`) — **not yet listed** in
-  public openapi.json; do not invent MCP tools against undocumented-only
-  routes until the published spec includes them (or pin instance version).
-  **v4.27.0 (2026-08-02):** snapshot refreshed → 162 paths; `log-level` now public;
-  new `install/git`, `conversations*`, `sessions*`; removed `files/tokens/{id}`.
-  **v4.27.2 (2026-08-05):** pure maintenance/fix patch — live spec still 162 paths,
-  no API/scope changes; no skill update needed.
-  **Skill validation refresh (2026-12-03, running core 4.30.1):**
-  live spec **163** paths; on 4.28.1 `check_openapi_drift` reported **ETag 304 — no drift**
-  vs the refreshed snapshot; runtime-used 21 endpoints unaffected. H1-B probe and
-  plugin manage APIs (install/reload/log-level/chat_probe) re-verified on **4.28.1**.
-  Next-core prep: keep following official `docs.astrbot.app/openapi.json` + public
-  `astrbot.api.*` surfaces — do not hardcode Quart/core-only paths in new templates.
-  Scaffold load floor is `">=4.30,<5"` (contracts verified against v4.30.0; implies Python >=3.12).
+  **Current baseline (verified 2026-12-03):** the shipped snapshot holds **175 paths**
+  and is byte-identical to the `master` spec — a path-level diff of the two is empty.
+  Per-release history lives in `mcp/OPENAPI-SYNC.md`; do not duplicate it here, because
+  a stale copy of a version log is indistinguishable from a fresh verification.
+  Do not invent MCP tools against routes that are only in core source and not in the
+  published spec (ask for the instance version instead).
+  Scaffold load floor is `">=4.30,<5"` (contracts verified against the v4.30.x tag; implies Python >=3.12).
 - **Error-fingerprint KB → auto-fix-guide** (`mcp/runtime/error_fingerprint.py` + `mcp/scripts/error_kb.py`):
   captures **desensitized** error shapes (paths/UUID/token/plugin-id/line numbers
   stripped) during regression/smoke; proposes new `auto-fix-guide.md` FIX entries
