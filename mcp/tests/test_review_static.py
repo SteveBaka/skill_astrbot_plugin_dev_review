@@ -595,6 +595,72 @@ class TestToolSchemaRoot:
         d = self._plugin('TOOL_PARAMS = {"properties": {"a": {"type": "string"}}}\n')
         assert not [f for f in review_plugin_directory(d).findings if f.rule == "FIX-40"]
 
+
+class TestLlmToolDecoratorKwargs:
+    """FIX-43: `@filter.llm_tool(...)` silently drops every decorator kwarg."""
+
+    @staticmethod
+    def _plugin(main_src: str):
+        import pathlib
+        import tempfile
+
+        d = pathlib.Path(tempfile.mkdtemp())
+        (d / "metadata.yaml").write_text(
+            "name: astrbot_plugin_t\ndesc: d\nversion: '1.0'\nauthor: a\n"
+        )
+        (d / "main.py").write_text(main_src)
+        return d
+
+    def test_flags_parameters_kwarg(self):
+        from runtime.review_static import review_plugin_directory
+
+        d = self._plugin(
+            "from astrbot.api.event import filter\n"
+            "class P:\n"
+            "    @filter.llm_tool(parameters={'type': 'object', 'properties': {}})\n"
+            "    async def t(self, event):\n"
+            '        """x\n\n        Args:\n            a(string): b\n        """\n'
+        )
+        hits = [f for f in review_plugin_directory(d).findings if f.rule == "FIX-43"]
+        assert len(hits) == 1
+        assert hits[0].severity == "error"
+        assert "parameters" in hits[0].message
+
+    def test_flags_multiple_ignored_kwargs(self):
+        from runtime.review_static import review_plugin_directory
+
+        d = self._plugin(
+            "from astrbot.api.event import filter\n"
+            "@filter.llm_tool(name='x', description='d')\n"
+            "async def t(event):\n"
+            "    pass\n"
+        )
+        r = review_plugin_directory(d)
+        assert [f for f in r.findings if f.rule == "FIX-43"]
+
+    def test_accepts_bare_decorator(self):
+        from runtime.review_static import review_plugin_directory
+
+        d = self._plugin(
+            "from astrbot.api.event import filter\n"
+            "class P:\n"
+            "    @filter.llm_tool\n"
+            "    async def t(self, event):\n"
+            "        pass\n"
+        )
+        assert not [f for f in review_plugin_directory(d).findings if f.rule == "FIX-43"]
+
+    def test_ignores_other_decorators(self):
+        from runtime.review_static import review_plugin_directory
+
+        d = self._plugin(
+            "from astrbot.api.event import filter\n"
+            "@filter.command('hi')\n"
+            "async def t(event):\n"
+            "    pass\n"
+        )
+        assert not [f for f in review_plugin_directory(d).findings if f.rule == "FIX-43"]
+
     def test_ignores_unrelated_dict(self):
         from runtime.review_static import review_plugin_directory
 

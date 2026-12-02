@@ -220,6 +220,41 @@ def scan_views_contract(rel: str, tree: ast.AST) -> list[Finding]:
     return findings
 
 
+def scan_llm_tool_decorator_kwargs(rel: str, tree: ast.AST) -> list[Finding]:
+    """FIX-43: `@filter.llm_tool(...)` given kwargs the decorator silently ignores.
+
+    The decorator builds the tool schema from the docstring `Args:` block and accepts
+    no other configuration. `parameters=` / `description=` / `name=` on the decorator
+    are dropped without a warning, so the tool ships with an empty or wrong schema and
+    the model never sees the arguments — the failure looks like an LLM problem, not a
+    code problem. Manual schema control requires `FunctionTool(...)` + add_llm_tools().
+    """
+    findings: list[Finding] = []
+    hint = (
+        "`@filter.llm_tool` reads only the docstring `Args:` block and silently ignores "
+        "extra kwargs. Remove them, or switch to a `FunctionTool` subclass + "
+        "add_llm_tools() when you need an explicit schema (FIX-43)."
+    )
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or _call_func_name(node.func) != "llm_tool":
+            continue
+        ignored = sorted(kw.arg for kw in node.keywords if kw.arg)
+        if not ignored:
+            continue
+        findings.append(
+            Finding(
+                "FIX-43",
+                "error",
+                rel,
+                node.lineno,
+                "`@filter.llm_tool` ignores decorator kwargs "
+                f"{', '.join(ignored)} — the parameter schema comes from the docstring",
+                hint,
+            )
+        )
+    return findings
+
+
 def scan_data_root_paths(rel: str, tree: ast.AST) -> list[Finding]:
     """FIX-39: plugin-owned files joined under the AstrBot data root.
 
@@ -687,6 +722,7 @@ class _FileChecker(ast.NodeVisitor):
         self.check_unused_imports()
         self.findings.extend(scan_data_root_paths(self.rel, self.tree))
         self.findings.extend(scan_tool_schema_root(self.rel, self.tree))
+        self.findings.extend(scan_llm_tool_decorator_kwargs(self.rel, self.tree))
         self.findings.extend(scan_views_contract(self.rel, self.tree))
         return self
 

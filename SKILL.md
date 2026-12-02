@@ -355,6 +355,7 @@ Pipeline steps A→B always use: `metadata-validation` → `main-file-checklist`
 - `@filter.command_group` must use function pattern (`def math(): pass`), NOT class <!-- Source: guides/listen-message-event.md -->
 - `@filter.permission_type` cannot combine with `@filter.llm_tool` <!-- Source: guides/listen-message-event.md -->
 - `@filter.llm_tool` Args: must follow `param_name(type): description` <!-- Source: guides/ai.md -->
+- **`@filter.llm_tool` takes NO kwargs** (FIX-43): the schema comes from the docstring `Args:` block only; `parameters=` / `description=` / `name=` on the decorator are silently discarded. Use `FunctionTool` + `add_llm_tools()` when you need explicit schema control.
 - **LLM tool `parameters` root MUST be `{"type": "object"}`** (FIX-40): a non-object root raises `ValueError: Anthropic tool '<name>' input schema must have an object root.` on AstrBot ≥4.29.0 (#10520), so it is a hard failure on every core this skill targets. Tool names must also stay unique — `openai_schema()` sorts by name, so a duplicate silently shadows. <!-- Source: core/agent/tool.py @4.29.0 -->
 
 ### Hooks & Bridge

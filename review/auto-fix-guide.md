@@ -1063,6 +1063,56 @@ caught by `ViewSpec` at metadata load, not by the reviewer.
 `get_button_interaction()` (without a matching `button_action`), `view_result(name=...)`
 without a non-empty `text=`, and update-mode calls passing `text=` or `title=`.
 
+### FIX-43: `@filter.llm_tool(...)` given kwargs that are silently dropped
+
+**Symptom**: the tool registers and appears in the model's tool list, but the model never
+receives the arguments — or receives an empty schema. Nothing raises, nothing logs.
+
+**Cause** (official `star/guides/ai/tools.md`): the decorator builds the schema **only** from
+the docstring `Args:` block. It reads no other configuration and accepts no other kwargs;
+anything passed to the decorator is discarded without a warning.
+
+```python
+# ❌ WRONG — `parameters` is accepted by Python and thrown away by the decorator
+@filter.llm_tool(parameters={"type": "object", "properties": {...}})
+async def search(self, event):
+    """Search.
+
+    Args:
+        q(string): query
+    """
+
+# ✅ FIX A — let the docstring do the work
+@filter.llm_tool
+async def search(self, event):
+    """Search.
+
+    Args:
+        q(string): query
+    """
+
+# ✅ FIX B — explicit schema control needs the class form
+from astrbot.api import FunctionTool, ToolExecResult
+from astrbot.api.agents import AstrAgentContext
+
+class SearchTool(FunctionTool[AstrAgentContext]):
+    name = "search"
+    description = "Search."
+    parameters = {"type": "object", "properties": {"q": {"type": "string"}}}
+
+    async def run(self, context: AstrAgentContext, **kwargs) -> ToolExecResult:
+        ...
+
+# inside the Star: self.context.add_llm_tools(SearchTool())
+```
+
+**Why this differs from FIX-40**: FIX-40 catches a schema whose root is not `object` — the
+schema does arrive; core rejects it. FIX-43 catches a schema that never arrives at all. Fixing
+the root type does nothing when the whole `parameters=` argument is ignored.
+
+**Reviewer**: `review_path` flags `FIX-43` (**error**) for any keyword argument on
+`@filter.llm_tool(...)` and names the offending kwargs.
+
 ## Verification
 
 After each fix, re-run the full audit from `review/review-workflow.md`:
