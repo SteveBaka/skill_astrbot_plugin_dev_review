@@ -78,7 +78,10 @@ class AgentPlugin(Star):
                 chat_provider_id=provider_id,
                 prompt=f"Search and summarize: {query}",
                 tools=ToolSet([SearchWebTool()]),
-                system_prompt="You are a search assistant. Use search_web to find information and provide a concise summary.",
+                system_prompt=(
+                    "You are a search assistant. Use search_web to find information "
+                    "and provide a concise summary."
+                ),
                 max_steps=5,
             )
             yield event.plain_result(resp.completion_text)
