@@ -7,15 +7,24 @@ Built-in tool list for AstrBot Core.
 ## Web Search (provider-dependent)
 
 - Web search tools are injected when a web-search provider is enabled on the profile.
-  Providers selectable on `≥4.29.1`: **SerpApi**, DeepSeek Search API, Tavily,
-  Baidu AI Search, Bocha, Brave, Firecrawl, Exa, AnySearch
-  (`websearch_provider` in `CONFIG_METADATA_3`; #9767 added AnySearch in 4.28,
+  Providers selectable on `≥4.29.1` (still 9 on **4.30.0** — the list is unchanged):
+  **SerpApi**, DeepSeek Search API, Tavily, Baidu AI Search, Bocha, Brave, Firecrawl, Exa,
+  AnySearch (`websearch_provider` in `CONFIG_METADATA_3`; #9767 added AnySearch in 4.28,
   #10599 SerpApi + DeepSeek in 4.29.1).
+  Verify against `default.py` → `provider_settings.websearch_provider.options` before
+  claiming a provider exists.
+- **Multi-key rotation is 4.30+** (#10877). `websearch_*_key` fields are **lists** and the
+  runtime rotates through them, retrying different keys when one is invalid or out of
+  quota. On 4.29 and below a single bad key failed the whole search. Keys are also
+  normalized from the legacy single-key config on load
+  (`normalize_legacy_web_search_config()`).
 - **4.28.1 (#9979)** fixed field loss / swallowed error codes / parameter validation in
   web-search tools — if your plugin wraps search results, expect stricter arg
   validation on new cores.
-- Provider-specific extras: SerpApi adds Google web / image / scholar / finance search
-  (#10601); DeepSeek adds web search + page-content extraction (#10599). Tool names and
+- Provider-specific extras: SerpApi adds Google web / news / image / scholar / finance
+  search (`web_search_serpapi`, `news_search_serpapi`, `image_search_serpapi`,
+  `scholar_search_serpapi`, `finance_search_serpapi`; #10601); DeepSeek adds web search +
+  page-content extraction (#10599); Tavily adds `tavily_extract_web_page`. Tool names and
   availability remain **profile-dependent** — never hardcode a provider's tool name;
   discover at runtime.
 - Config keys follow the provider (`websearch_<provider>_key`, list-valued for

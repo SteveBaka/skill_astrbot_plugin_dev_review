@@ -2,6 +2,29 @@
 
 > 为你的 AstrBot 创造更多可能。
 
+## ⛔ 硬性版本要求：AstrBot ≥ 4.30.0
+
+**本 Skill 及其 MCP 仅支持 AstrBot `4.30.0` 及以上版本。**
+
+| 项目 | 要求 |
+| --- | --- |
+| AstrBot 核心 | **`>=4.30.0,<5`**（低于此版本不再保证正确性，且不再提供兼容分支） |
+| Python 运行时 | **`>=3.12`**（AstrBot 4.30 起在 `main.py` 导入应用代码前强制检查，低版本直接 `SystemExit`） |
+| 生成的插件 | `metadata.yaml` 的 `astrbot_version` 一律写 **`">=4.30,<5"`** |
+
+**为什么不再兼容旧版**：4.30 做了大量破坏性调整，按旧版写法生成的插件在新核心上会直接报错或静默失效，包括但不限于——
+
+- Views 从「插件页」变为**四类 `target`**（`plugin_page` / `chat_message` / `chat_workbench` / `chat_workbench_with_launcher`），配套 `event.view_result()` 与 `@filter.ui_action`
+- 新增 `filter.button_action`，与 `filter.ui_action` **分属不同交互面**，混用即失效
+- 公开 import 路径迁移到 `astrbot.api` / `astrbot.api.agents` / `astrbot.api.util`
+- 回复语言 API 为 **`ctx.get_locale()`**（单数；4.30 官方 changelog 的 `get_locales()` 是笔误）
+- MCP 工具统一命名为 `mcp__<server>__<tool>`
+- 数据存储迁移为单向（对话/Agent/会话设置/token 用量），**降级会导致「对话消失」**
+
+**若你的核心低于 4.30**：请先升级 AstrBot（升级前备份 `data/` 与配置），再使用本 Skill。逐条说明见 [`references/astrbot-4.30-upgrade-notes.md`](./references/astrbot-4.30-upgrade-notes.md)。
+
+> 本 Skill 的 MCP 工具暴露名**不带 `astrbot_` 前缀**（`plugin_list` / `review_path` / `smoke_suite` …）。挂进 AstrBot 后由核心自动加 `mcp__<server>__` 命名空间，因此无需二次前缀。
+
 ```
 ⚠️ 本 Skill 为了做到更好的开发适配性，而采用了更多的权限（如： 通过 MCP 连接至 Astrbot openAPI ）。
 如果担心造成不可逆的破坏性修改，请尽量不要给 LLM 使用 MCP 的完整权限或不使用 MCP。
@@ -22,7 +45,7 @@ from astrbot.api.logger import logger
 from astrbot.api import logger
 ```
 
-本 Skill 内置 **31 条 import 校验表** 和 **41 个自动修复模式（FIX-00 ~ FIX-40）**，让 AI 生成代码时尽量杜绝以下常见问题：
+本 Skill 内置 **31 条 import 校验表** 和 **42 个自动修复模式（FIX-00 ~ FIX-42，无 FIX-41）**，让 AI 生成代码时尽量杜绝以下常见问题：
 
 - **不存在的 API**：`on_keyword`/`on_full_match`/`on_regex` 从未存在于 AstrBot（已对 tag 源码/全部 changelog/PR 核验），需改用 `event_message_type` + Python 匹配
 - **适配器配置冲突**：官方 `register_platform_adapter` 会自动注入 `id`/`enable`，`default_config_tmpl` 里不要重复声明，也不要放 `_conf_schema.json`
@@ -46,24 +69,30 @@ from astrbot.api import logger
 
 > ## ⚠️ 开始之前：确认你的 AstrBot 版本
 >
-> 本 Skill 的规则与示例以 **≥4.27.0** 为目标（skill 生成插件的 `astrbot_version` 默认 **`">=4.27,<5"`**）。官方文档教学示例仍常见 `">=4.16,<5"`（生态地板）——**不要**把该宽松范围写进使用 skill 4.27+ 契约的脚手架。**动手生成插件前**：
+> 本 Skill 的规则与示例以 **≥4.30.0** 为目标（skill 生成插件的 `astrbot_version` 默认 **`">=4.30,<5"`**）。官方文档教学示例仍常见 `">=4.16,<5"`（生态地板）——**不要**把该宽松范围写进使用 skill 4.30+ 契约的脚手架。**动手生成插件前**：
 >
 > 1. **先向用户确认**其 AstrBot 实际版本（`Dashboard 设置 → 关于` 或 `astrbot --version`）。
-> 2. **新版（≥4.27.0）**：按 Skill 当前规则与示例写即可。
-> 3. **用户核心较旧**：确认后**收窄 API 使用**并写入相匹配的 `astrbot_version`，或升级核心；**不要**在 skill 新契约插件上假装 `">=4.16"` 可载入。4.28 适配完成且模板依赖 4.28-only API 后，再把脚手架默认升到 `">=4.28,<5"`。
+> 2. **新版（≥4.30.0）**：按 Skill 当前规则与示例写即可。
+> 3. **用户核心较旧**：确认后**收窄 API 使用**并写入相匹配的 `astrbot_version`，或升级核心；**不要**在 skill 新契约插件上假装 `">=4.16"` 可载入。
 > 4. 版本不确定时，先问，不要默认假设新版。
 >
-> ### 4.29 变化速查（模型据此区分版本，勿凭印象）
+> ### 4.30 变化速查（模型据此区分版本，勿凭印象）
 >
-> | 领域 | 4.28 及以下 | **4.29+** |
+> | 领域 | 4.29 及以下 | **4.30+** |
 > |---|---|---|
-> | 插件页面入口 | `pages/` + `window.AstrBotPluginPage` | **`views/` + `window.AstrBotPluginView`**（`pages/`、`AstrBotPluginPage` 仍是别名） |
-> | 视图元数据 i18n 键 | `pages.<page_name>` | **`views.<view_name>`**（`pages` 为别名，两者互通） |
-> | 视图静态资源 | 服务端重写 URL + `asset_token` 查询 | **路径令牌 `/api/v1/plugins/<id>/views/<view>/_t/<token>/`**；旧 `/api/plugin/page/content/...?asset_token=` **已移除** |
-> | OpenAPI 路径数 | 163（本 skill 快照基线） | **170**：+4 条 views 端点、+5 条 chat 分块上传；−2 条 page 资源端点 |
-> | 插件安装 | `plugins/install/upload` 单次 multipart | **不变**（分块上传只用于聊天附件，与安装无关） |
+> | Python 运行时 | 3.10/3.11 仍可启动 | **启动即拒绝 `<3.12`**（`main.py` 在导入应用代码前 `SystemExit`） |
+> | 视图 target | 单一「插件页」概念 | **四类 `target`**：`plugin_page` / `chat_message` / `chat_workbench` / `chat_workbench_with_launcher` |
+> | 卡片交互 | 无 | **`event.view_result(data=, name=, text=, title=)`** 创建/更新卡片；`@filter.ui_action` 处理视图动作 |
+> | 按钮 vs 视图 | 仅按钮 | **`filter.button_action`（ButtonInteraction）/ `filter.ui_action`（UIInteraction）二者分开** |
+> | `metadata.yaml` | `name`/`author`/`version`/`views` 别名 | **+ `category`、`links`、`contributors`**；`views:` 走 `ViewSpec` 校验（`extra="forbid"`） |
+> | 回复语言 | 无 API | **`ctx.get_locale(umo)`**（单数！changelog 的 `get_locales()` 是笔误），读 `platform_settings.locale` |
+> | 推荐 import | `astrbot.core.agent.tool` 等私有路径 | **`astrbot.api` / `astrbot.api.agents` / `astrbot.api.util`**（私有路径仍可用） |
+> | MCP 工具名 | 原名 | **`mcp__<server>__<tool>`**，用户需重配权限/启停 |
+> | OpenAPI 路径数 | **171**（4.29.4） | **175**：−5（`/sessions`、`/sessions/{provider,service}`、`/subagents/*`）+9（`/agent-configs`×2、`/agent-runtimes`、`/chat/views/*`×3、`/chat/workbench/views`×2、`/sessions/overrides`） |
+| （相对 4.28.1 基线） | **163**（4.28.1，含 Pages 时代） | **175**：−8 / +20（含 4.29 引入的 `senders`、`plugins/views`、`files/upload/*`） |
+> | 数据迁移 | — | **单向**：对话/Agent/会话设置/token 用量均迁移，降级会导致「对话消失」 |
 >
-> 依据：`webui/plugin-views.md`（4.29+ 主文档）、`webui/plugin-pages.md`（≤4.28 + 迁移表）、`mcp/openapi_drift_baseline.json`（逐条 PR 与旧核心说明）。**`_page.json` 从未存在过**，别生成它。
+> 依据：`webui/plugin-views.md`（4.30+ 主文档）、`references/astrbot-4.30-upgrade-notes.md`（逐条升级说明）、`webui/plugin-pages.md`（≤4.28 + 迁移表）、`mcp/openapi_drift_baseline.json`（已随快照升到 4.30 清空）。**`_page.json` 从未存在过**，别生成它。
 
 ---
 
@@ -77,11 +106,11 @@ from astrbot.api import logger
 **推荐开发闭环**：
 
 ```
-astrbot_scaffold_plugin（契约脚手架，error=0 不变量）
-  → astrbot_review_path（静态审查，修完 error）
-  → astrbot_plugin_install_path（失败自动附 FIX 诊断）
+scaffold_plugin（契约脚手架，error=0 不变量）
+  → review_path（静态审查，修完 error）
+  → plugin_install_path（失败自动附 FIX 诊断）
   → 用户在 Dashboard 配置（启用 / plugin_set / _conf_schema）
-  → astrbot_smoke_suite（自动生成用例冒烟）
+  → smoke_suite（自动生成用例冒烟）
 ```
 
 权威安装与工具说明见 `mcp/SETUP.md`；`README` 仅给 Kilo / `kilo.jsonc` 速查模板。
@@ -238,7 +267,7 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 | 阶段 | 功能 | 代表工具 | 依赖 |
 |------|------|----------|------|
 | Docs | 文档检索、import 校验、审核清单 | `get_doc` / `validate_import` / … | 无需 AstrBot |
-| P0 | 连通探测、插件列表/失败/详情 | `astrbot_runtime_info` / `list` / `failed` / `get` | BASE_URL + Token |
+| P0 | 连通探测、插件列表/失败/详情 | `runtime_info` / `list` / `failed` / `get` | BASE_URL + Token |
 | P1 | 读改配置、启停、重载 | `config_get/set` / `set_enabled` / `reload` | + MUTATIONS（写） |
 | P1+ | 按插件日志级别（v4.27.0） | `log_level_get`（只读）/ `log_level_set`（mutations） | plugin scope；`config` 不涉 |
 | P2 | 本地 ZIP 安装、安全卸载 | `install_path` / `pack_preview` / `uninstall` | + MUTATIONS；卸载默认保留配置/数据 |
@@ -271,10 +300,10 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 ### 日志桥接（可选）—— 读取 AstrBot 运行日志
 
-AstrBot 的公开 OpenAPI **没有** API Key 可用的日志接口（`/logs/history`、`/logs/live` 需 dashboard-only 的 `system` 域）。如需读取运行日志，可**可选地**加装配套插件 **`astrbot_plugin_mcp_logs_bridge`**（源码：`script/astrbot_plugin_mcp_logs_bridge/`）：它在 AstrBot 进程内宿主一个 MCP SSE 服务器，直接读共享的进程内 `LogBroker`（与 Dashboard `/logs/history` 同源，最近 500 条），经 `astrbot_logs_history` / `astrbot_logs_tail` / `astrbot_logs_search` 三个只读工具同步返回。
+AstrBot 的公开 OpenAPI **没有** API Key 可用的日志接口（`/logs/history`、`/logs/live` 需 dashboard-only 的 `system` 域）。如需读取运行日志，可**可选地**加装配套插件 **`astrbot_plugin_mcp_logs_bridge`**（源码：`script/astrbot_plugin_mcp_logs_bridge/`）：它在 AstrBot 进程内宿主一个 MCP SSE 服务器，直接读共享的进程内 `LogBroker`（与 Dashboard `/logs/history` 同源，最近 500 条），经 `logs_history` / `logs_tail` / `logs_search` 三个只读工具同步返回。
 
 > **对 agent 的要求 —— 与其它插件事项同一套 MCP 逻辑处理，主打「未启用不调用」：**
-> 1. 该插件属于**普通 AstrBot 插件**，其安装 / 启用 / 配置 / 重载 / 失败诊断一律走既有 MCP 流程（`astrbot_plugin_install_path` → 启用 → Dashboard 配置 → `astrbot_plugin_failed` 排查），与处理其它插件完全一致，**没有特殊捷径**。
+> 1. 该插件属于**普通 AstrBot 插件**，其安装 / 启用 / 配置 / 重载 / 失败诊断一律走既有 MCP 流程（`plugin_install_path` → 启用 → Dashboard 配置 → `plugin_failed` 排查），与处理其它插件完全一致，**没有特殊捷径**。
 > 2. **未启用不调用**：MCP 宿主机**未设置 `ASTRBOT_LOG_MCP_URL`** 时，`astrbot_logs_*` 工具**不注册、不产生任何连接尝试**（`ASTRBOT_BASE_URL` 不会隐式启用）；工具不可用时不得猜测或绕过，直接按 `not_configured` 提示给出接线指引。
 > 3. **鉴权一致**：`ASTRBOT_LOG_MCP_TOKEN`（可选）作为 `X-MCP-Token` 发送，须与插件侧 `auth_token` 配置（或 AstrBot 内同名环境变量）**完全相同**；令牌缺失/不匹配时端点返回 401，视为连接失败处理，不做降级。
 > 4. 只读、仅返回日志文本（含 ANSI 颜色码）；不读取插件/AstrBot 配置或秘密；不需要 system 域权限。
@@ -296,7 +325,7 @@ AstrBot 的公开 OpenAPI **没有** API Key 可用的日志接口（`/logs/hist
 | `log_file_path` | 空 | 可选：日志文件路径兜底（留空用内存 LogBroker 缓存） |
 | `history_limit` / `search_limit` | `200` | `logs_history` / `logs_search` 单次返回上限 |
 
-**功能一览**：`astrbot_logs_history(limit/level/keyword/category)` · `astrbot_logs_tail(lines/level)` · `astrbot_logs_search(keyword/level/limit)` —— 均依赖 `ASTRBOT_LOG_MCP_URL`；结果含 `source: broker|file`。
+**功能一览**：`logs_history(limit/level/keyword/category)` · `logs_tail(lines/level)` · `logs_search(keyword/level/limit)` —— 均依赖 `ASTRBOT_LOG_MCP_URL`；结果含 `source: broker|file`。
 
 ---
 
@@ -360,7 +389,7 @@ LLM 工具 + 钩子:   AI 调用工具 + 钩子注入上下文
 | 规则 | 说明 |
 |------|------|
 | 身份门禁 | 脚手架前必须确认插件名 `astrbot_plugin_*` 与作者，未确认不得创建目录 |
-| **版本确认** | skill 脚手架默认 `astrbot_version: ">=4.27,<5"`（硬载入闸）；官方教学示例可为 `>=4.16,<5`；4.28 破坏性适配后再升 `>=4.28,<5` |
+| **版本确认** | skill 脚手架默认 `astrbot_version: ">=4.30,<5"`（硬载入闸，隐含 Python ≥3.12）；官方教学示例可为 `>=4.16,<5` |
 | 官方文档优先 | 以 `star/plugin-new.md` + `star/guides/*` 为准；**禁止**旧 `plugin.md` 当权威 |
 | 两阶段审查 | 首次输出：Phase A 运行时全文校对；功能完成/用户审核：Phase B 全文准确·安全·完整 |
 | 高风险操作 | git commit/push/force、大规模改写已运行代码、批量删除 — 须用户明确允许 |
@@ -475,7 +504,7 @@ python3 mcp/scripts/error_kb.py --store mcp/.error_kb.json propose \
 
 ## 版本要求
 
-- **AstrBot**：skill 生成契约与脚手架默认 **`astrbot_version: ">=4.27,<5"`**（H1-B / api.web / notes 已在生产 **4.27.4 与 4.28.1** 验证）。官方教学范围 `>=4.16,<5` 仅适用于**未使用** skill 4.27+ 契约的极简插件。**4.28.x UI**：Agent Runner 配置在各 **profile**（非独立 provider 页）；日志/对话在 **Data & Logs**。仅当模板依赖 4.28-only API 时，再将默认升至 `">=4.28,<5"` 并重跑 smoke。（v4.27.5 仅修首次密码显示；v4.28.0 配置结构+WebUI 重构；v4.28.1 `/reset`≡`/new` 等修复）
+- **AstrBot**：skill 生成契约与脚手架默认 **`astrbot_version: ">=4.30,<5"`**（契约已对照 `v4.30.0` 标签核验；生产 **4.27.4 / 4.28.1 / 4.29.0 / 4.30.0** 验证）。**4.30 起强制 Python ≥3.12**（`main.py` 在导入应用代码前即 `SystemExit`）。官方教学范围 `>=4.16,<5` 仅适用于**未使用** skill 新契约的极简插件。**4.29+ UI**：Agent Runner 配置在各 **profile**；日志/对话在 **Data & Logs**；子代理在 **配置 → AI → 能力**。逐版本差异见 `references/astrbot-4.30-upgrade-notes.md`。
 - Python：工具链 **≥3.10**；官方文档侧倾向 **3.12**（推荐）
 - OpenAPI：浏览 [Scalar](https://docs.astrbot.app/scalar.html)；机器可读 [openapi.json](https://docs.astrbot.app/openapi.json)。本地可用 `mcp/scripts/check_openapi_drift.py` 与快照 diff（**已验证 4.26.8 与当前 145 paths 无路径漂移**；`PUT .../log-level` 已在核心源码但**尚未**进入公开 openapi.json）
 

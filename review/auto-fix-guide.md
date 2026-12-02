@@ -665,7 +665,7 @@ class MyAdapterPlugin(Star):                # name ends with Plugin
         super().__init__(context)
 ```
 
-**Reviewer**: `astrbot_review_path(path, profile="adapter")` flags this as `FIX-30` (error) when `register_platform_adapter` is present but no `Star` subclass is found anywhere in the package.
+**Reviewer**: `review_path(path, profile="adapter")` flags this as `FIX-30` (error) when `register_platform_adapter` is present but no `Star` subclass is found anywhere in the package.
 
 ---
 
@@ -675,10 +675,10 @@ class MyAdapterPlugin(Star):                # name ends with Plugin
 
 **Cause**: the plugin exists **only in the failed list** (a stale/half-broken failed record). The upload does not overwrite it, and uninstall/enable/reload cannot touch it → a deadlock that only manual cleanup resolves.
 
-**Diagnosis (MCP)**: `astrbot_plugin_install_path` auto-detects this (`stale_failed` in the result): `snapshot_before.present=false` + plugin present in `/plugins/failed`.
+**Diagnosis (MCP)**: `plugin_install_path` auto-detects this (`stale_failed` in the result): `snapshot_before.present=false` + plugin present in `/plugins/failed`.
 
 **Fix order**:
-1. `astrbot_plugin_failed` → if the plugin is there but not in the normal list: **stop retrying**.
+1. `plugin_failed` → if the plugin is there but not in the normal list: **stop retrying**.
 2. Clean it in Dashboard (or the AstrBot filesystem) → failed list empty → re-upload succeeds.
 3. `force_refresh` does **not** clear failed-list-only entries (it uninstalls from the normal list first).
 
@@ -718,7 +718,7 @@ default_config_tmpl={"xx_token": "", "xx_port": 7300}
 # ...and read self.config.get("xx_token") everywhere
 ```
 
-**Reviewer**: `astrbot_review_path(profile="adapter")` warns (`FIX-32`) when
+**Reviewer**: `review_path(profile="adapter")` warns (`FIX-32`) when
 `config_metadata`/`default_config_tmpl` uses core built-in names
 (`port`/`callback_server_host`/`unified_webhook_mode`/`webhook_uuid`/`id`/`enable`/`type`).
 
@@ -884,7 +884,7 @@ the debugging session.
 ### FIX-38: Hot-reload does NOT replace running Platform adapter instance
 
 **Problem**: After reloading a Platform adapter via `POST /plugins/{id}/reload`
-(or `astrbot_plugin_reload`), the **running adapter instance** continues to
+(or `plugin_reload`), the **running adapter instance** continues to
 use the old code. The reload API returns success, but the Platform instance
 that was already `run()`-ing is not replaced — only new instances pick up
 updated code.
@@ -894,7 +894,7 @@ process** (or container). Do not rely on `reload` for adapters — it works for
 regular Star plugins but not for Platform adapters whose instances are
 long-lived.
 
-**MCP note**: `astrbot_plugin_reload`'s `ok=true` does NOT guarantee the
+**MCP note**: `plugin_reload`'s `ok=true` does NOT guarantee the
 running adapter is using the new code. Check the log line numbers or behavior
 to confirm the restart actually happened.
 
@@ -951,7 +951,7 @@ def _plugin_data_dir(plugin_name: str):
 cache = _plugin_data_dir("astrbot_plugin_flowbot_adapter") / "bot_wxid"
 ```
 
-**Reviewer**: `astrbot_review_path` flags `FIX-39` (warning) when
+**Reviewer**: `review_path` flags `FIX-39` (warning) when
 `get_astrbot_data_path()` is joined with a first path segment that is **not**
 `plugin_data` / a known system dir (`logs`, `metadata`, `plugins`, `config`).
 Manual assign-then-join (`root = get_astrbot_data_path(); … root / "x"`) is
@@ -994,13 +994,72 @@ TOOL_PARAMS = {
 
 Omitting `type` is also fine (it defaults to `object`); an explicit non-object root is not.
 
-**Reviewer**: `astrbot_review_path` flags `FIX-40` (**error**) for a `FunctionTool(parameters=...)`
+**Reviewer**: `review_path` flags `FIX-40` (**error**) for a `FunctionTool(parameters=...)`
 literal or a module-level `*PARAMS*` / `*SCHEMA*` dict that carries `properties` together with
 a non-object root.
 
 **Also check**: tool **names must be unique** — `openai_schema()` sorts by name for prompt
 cache stability, so a duplicate silently shadows another tool, and a same-named custom
 server tool overrides a registered one (#10437).
+
+### FIX-42: Plugin View API Misuse (AstrBot ≥4.30)
+
+**Problem**: three separate mistakes, each raising `ValueError` at runtime only:
+
+**(a) Mixing the two interaction surfaces.** `@filter.ui_action` matches **View actions
+only** (`UIInteraction`). Portable buttons need `@filter.button_action`
+(`ButtonInteraction`):
+
+```python
+from astrbot.api.message_components import ButtonInteraction
+
+@filter.ui_action("x:y")
+async def handler(self, event):
+    bi = event.get_button_interaction()   # ❌ never fires for a View action
+```
+
+Core's own docs are explicit: *"`filter.ui_action` currently handles view actions only.
+Existing buttons continue to use `filter.button_action` and `ButtonInteraction`."*
+
+**(b) Creating a card without fallback text.**
+
+```python
+yield event.view_result(name="card", data={"a": 1})          # ❌
+# ValueError: Creating a view requires a name and fallback text.
+```
+
+`text` is what the model sees and what platforms without `support_ui_interaction` render,
+so it is mandatory on creation.
+
+**(c) Sending `text` / `title` on an update.**
+
+```python
+yield event.view_result(data={"a": 2}, text="nope")          # ❌
+# ValueError: A view update cannot replace the tool's text result.
+
+yield event.view_result(data={"a": 2}, title="T")            # ❌
+# ValueError: A view update cannot replace its title.
+```
+
+Omitting `name` means **update**; it must carry only `data`.
+
+**Fix**:
+
+```python
+# create — name + non-empty text
+yield event.view_result(name="card", data={"count": 1}, text="Counter at one.")
+
+# update — data only, inside a @filter.ui_action handler
+yield event.view_result(data={"count": n + 1})
+```
+
+**Related 4.30 constraint**: a `plugin_page` must not declare `actions` at all — core raises
+`ValueError: Standalone views use plugin Web APIs, not UI interaction actions.` That one is
+caught by `ViewSpec` at metadata load, not by the reviewer.
+
+**Reviewer**: `review_path` flags `FIX-42` (**error**) for `ui_action` combined with
+`get_button_interaction()` (without a matching `button_action`), `view_result(name=...)`
+without a non-empty `text=`, and update-mode calls passing `text=` or `title=`.
 
 ## Verification
 

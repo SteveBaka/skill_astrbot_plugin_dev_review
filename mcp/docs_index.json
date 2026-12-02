@@ -38,6 +38,8 @@
   },
   "references": {
     "astrbot-4.28-plugin-notes": "AstrBot 4.28 Plugin Development Notes",
+    "astrbot-4.30-upgrade-notes": "AstrBot 4.30 Upgrade Notes (from 4.29.x)",
+    "astrbot-4.30.1-upgrade-notes": "AstrBot 4.30.1 Delta (hard version gate, plugin schema)",
     "best-practices": "AstrBot Plugin Development Best Practices",
     "conf-schema": "Configuration Schema (`_conf_schema.json`)",
     "core-concepts": "AstrBot Core API Reference",
@@ -62,7 +64,7 @@
   },
   "webui": {
     "plugin-pages": "Plugin Dashboard Pages (AstrBot 4.25.3-4.28.x)",
-    "plugin-views": "Plugin Views (AstrBot 4.29+)"
+    "plugin-views": "Plugin Views (AstrBot 4.30+)"
   },
   "__root__": {
     "AGENTS": "AGENTS",

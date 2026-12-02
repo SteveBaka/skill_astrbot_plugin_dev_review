@@ -1,15 +1,19 @@
 # AstrBot 4.28 Plugin Development Notes
 
-Authoritative target for **skill-generated plugins** remains `astrbot_version: ">=4.27,<5"`
-(`contracts.SCAFFOLD_ASTRBOT_VERSION`). Production cores validated: **4.27.4 / 4.28.1**.
+Authoritative target for **skill-generated plugins** is now `astrbot_version: ">=4.30,<5"`
+(`contracts.SCAFFOLD_ASTRBOT_VERSION`). Production cores validated: **4.27.4 / 4.28.1 /
+4.29.0 / 4.30.0**.
 
 This file records **4.28.0–4.28.1** facts that plugin authors and this skill’s MCP
 tooling must respect. Official docs/source win on conflict.
 
-> **4.29.x delta lives elsewhere.** This file stays scoped to 4.28 so older-core readers
-> get accurate 4.28 behaviour. For the 4.29 line use `webui/plugin-views.md`
+> **4.29.x / 4.30.x deltas live elsewhere.** This file stays scoped to 4.28 so older-core
+> readers get accurate 4.28 behaviour. For the 4.29 line use `webui/plugin-views.md`
 > (Pages→Views), `references/conf-schema.md` (`labels`/`subtitles`), and
-> `agent/register-skill.md` (skills fault isolation).
+> `agent/register-skill.md` (skills fault isolation). **For 4.30 read
+> [`astrbot-4.30-upgrade-notes.md`](./astrbot-4.30-upgrade-notes.md)** — Python 3.12
+> enforcement, one-way data migrations, `mcp__<server>__<tool>` renaming, the two new
+> filters, the multi-target Views system, and the OpenAPI `−5/+9` path delta (171 → 175).
 >
 > **4.29.0 → 4.29.1 (`dffe922`, PR #10602): no OpenAPI change** — `openspec/` and the
 > scopes doc are untouched, so the 163-path snapshot and its baseline stay valid. The
@@ -20,19 +24,19 @@ tooling must respect. Official docs/source win on conflict.
 
 | Tool | Endpoint | Older core behavior |
 |------|----------|---------------------|
-| `astrbot_openapi_capabilities` | report matrix | Always safe (read-only) |
-| `astrbot_plugin_install_url` | `POST /plugins/install/url` | **Degrade** → `install_path` |
-| `astrbot_plugin_install_git` | `POST /plugins/install/git` | **Degrade** → `install_path` |
-| `astrbot_plugin_update` | `POST /plugins/{id}/update` | **Degrade** → `install_path` |
-| `astrbot_plugin_changelog` | `GET /plugins/.../changelog` | **Degrade** → README/releases |
-| `astrbot_plugin_validate_repo` | `POST /plugins/validate/repo` | **Degrade** → manual metadata review |
+| `openapi_capabilities` | report matrix | Always safe (read-only) |
+| `plugin_install_url` | `POST /plugins/install/url` | **Degrade** → `install_path` |
+| `plugin_install_git` | `POST /plugins/install/git` | **Degrade** → `install_path` |
+| `plugin_update` | `POST /plugins/{id}/update` | **Degrade** → `install_path` |
+| `plugin_changelog` | `GET /plugins/.../changelog` | **Degrade** → README/releases |
+| `plugin_validate_repo` | `POST /plugins/validate/repo` | **Degrade** → manual metadata review |
 
 **Policy** (`contracts.OPENAPI_DEGRADATION_POLICY` / `runtime/openapi_caps.py`):
 
 1. Resolve capability via live `openapi.json` (if any) → local snapshot → core `min_core` version hint  
 2. If `unsupported` / `core_version_too_old` → structured payload (`degraded=true`), **do not** treat as agent bug  
 3. HTTP 404/405/501 on optional paths → `error_kind=openapi_unsupported` + fallback tool name  
-4. **Portable baseline** on every core: `astrbot_plugin_pack_preview` + `astrbot_plugin_install_path` (Scheme A)
+4. **Portable baseline** on every core: `plugin_pack_preview` + `plugin_install_path` (Scheme A)
 
 ## Install staleness (Scheme A) — tiered contract
 
@@ -112,8 +116,12 @@ Paths present in snapshot that **plugin / MCP authors** may care about (not all 
 
 ## Version policy (do not loosen casually)
 
+> **Superseded by 4.30.** The live floor is now `">=4.30,<5"`
+> (`contracts.SCAFFOLD_ASTRBOT_VERSION`, implying Python ≥3.12). The block below records
+> the 4.28-era policy for readers pinned to that line.
+
 ```text
-Skill scaffold default:  ">=4.27,<5"     # hard load gate for generated plugins
+Skill scaffold default:  ">=4.27,<5"     # hard load gate (4.28 era)
 Official teaching example: ">=4.16,<5"  # only for ancient-surface demos
 Bump to ">=4.28,<5" only when templates depend on 4.28-only APIs
 ```
@@ -123,13 +131,13 @@ Raise the floor **after** codegen actually requires 4.28-only behavior + re-smok
 ## Verification commands
 
 ```bash
-# version gate against live core
-astrbot_version_check(spec=">=4.27,<5", include_probe_version=true)
+# version gate against the current live core (4.30 floor)
+version_check(spec=">=4.30,<5", include_probe_version=true)
 
 # OpenAPI drift (ETag 304 = no change; needs Python >= 3.10 → use the venv interpreter)
 ./mcp/.venv/bin/python mcp/scripts/check_openapi_drift.py
 ./mcp/.venv/bin/python mcp/scripts/check_openapi_drift.py --update   # refresh snapshot when needed
 
 # log relay (needs ASTRBOT_LOG_MCP_URL on MCP host)
-astrbot_logs_tail(lines=20)
+logs_tail(lines=20)
 ```

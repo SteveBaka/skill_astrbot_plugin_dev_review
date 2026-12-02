@@ -78,6 +78,36 @@ AstrBot uses schemas for automatic configuration parsing and WebUI visualization
 }
 ```
 
+### object (nested configuration group, collapsible since 4.30)
+
+Child fields go in `items`. Since **4.30** (`#11067`) an object group can start collapsed
+with `collapsed: true`; the user clicks the title to expand it. **The outermost
+configuration object cannot be collapsed** — the flag only applies to nested groups.
+
+```json
+{
+  "advanced": {
+    "type": "object",
+    "description": "高级设置",
+    "collapsed": true,
+    "items": {
+      "timeout": {
+        "type": "int",
+        "description": "超时（秒）",
+        "default": 30
+      },
+      "retries": {
+        "type": "int",
+        "description": "重试次数",
+        "default": 3
+      }
+    }
+  }
+}
+```
+
+Use it to keep the common path short when a plugin has many rarely-touched options.
+
 ### template_list (repeated configuration groups, v4.10.4+)
 
 ```json

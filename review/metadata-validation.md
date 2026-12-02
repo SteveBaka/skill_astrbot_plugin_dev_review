@@ -26,7 +26,7 @@
 | `author` | Non-empty; equals user-confirmed author |
 | `repo` | **Local/first scaffold**: empty string is valid. **Marketplace publish**: must be a valid GitHub URL |
 
-**Optional fields**: `display_name`, `short_desc`, `astrbot_version`, `support_platforms`, `tags`, `social_link`
+**Optional fields**: `display_name`, `short_desc`, `astrbot_version`, `support_platforms`, `tags`, `social_link`, `views`, `category`, `links`, `contributors`
 
 **Optional files**:
 - `logo.png` — Plugin logo (1:1 ratio, recommended 256x256)
@@ -37,8 +37,32 @@
 | Field | Type | Description |
 |-------|------|-------------|
 | `short_desc` | string | One-line summary for marketplace cards; falls back to `desc` if omitted |
-| `astrbot_version` | string | PEP 440 format, no `v` prefix. **Skill scaffold default `">=4.27,<5"`** (`SCAFFOLD_ASTRBOT_VERSION`). Official docs examples may show `">=4.16,<5"` — use only if the plugin avoids 4.27+ contracts. **Hard load gate**: unsatisfied range blocks loading. Raise to `">=4.28,<5"` only after templates depend on 4.28-only APIs |
+| `astrbot_version` | string | PEP 440 format, no `v` prefix. **Skill scaffold default `">=4.30,<5"`** (`SCAFFOLD_ASTRBOT_VERSION`). Official docs examples may show `">=4.16,<5"` — use only if the plugin avoids 4.30+ contracts. **Hard load gate**: unsatisfied range blocks loading. **4.30+ also requires Python ≥3.12 at runtime** (`main.py` exits before importing app code) |
 | `support_platforms` | list[str] | Platform keys: `aiocqhttp`, `telegram`, `discord`, `wecom`, `lark`, `dingtalk`, `slack`, `kook`, `misskey`, `line`, etc. |
+| `views` | list[object] | **4.30+**. Declares Views with `name` / `target` / `title` / `description` / `version` / `actions`. Validated by `ViewSpec` with `extra="forbid"` — an unknown key is a hard error. See `webui/plugin-views.md` §2 |
+| `category` | string | **4.30+**. One marketplace category id: `utility`, `ai_context`, `entertainment`, `game`, `media`, `productivity`, `integration`, `platform_adapter`, `provider_adapter`, `other`. Consumed by the marketplace/WebUI, **not** stored on `StarMetadata` |
+| `links` | object | **4.30+**. `dict[str, str | dict]` for homepage / issues / funding links shown on the detail page and marketplace |
+| `contributors` | list[object] | **4.30+**. `{name, contact: {...}}` entries shown on the detail page and marketplace |
+
+`views` entry shape (4.30+):
+
+```yaml
+views:
+  - name: settings
+    target: plugin_page      # plugin_page | chat_message | chat_workbench | chat_workbench_with_launcher
+    title: Settings
+    version: 1
+  - name: counter
+    target: chat_message
+    title: Counter
+    actions: ["view_demo:increment"]   # NOT allowed on plugin_page
+```
+
+Constraints the reviewer must enforce:
+- `name` matches `^[a-zA-Z0-9_-]+$` and is unique within the plugin.
+- Entry file is `views/<name>/index.html` — there is **no `entry` field**.
+- `plugin_page` **must not** declare `actions` (core raises `ValueError`).
+- A `views/`-only plugin (no `pages/` fallback) needs `astrbot_version: ">=4.30,<5"`.
 
 ## 3. Common metadata.yaml Errors
 

@@ -6,6 +6,7 @@
 > |---|---|
 > | **`4.25.3 – 4.28.x`** | **this file** (Pages surface: `pages/`, `window.AstrBotPluginPage`) |
 > | **`>=4.29`** | [`plugin-views.md`](./plugin-views.md) — Pages were renamed to **Views** (`views/`, `window.AstrBotPluginView`) |
+> | **`>=4.30`** | [`plugin-views.md`](./plugin-views.md) **and** [`../references/astrbot-4.30-upgrade-notes.md`](../references/astrbot-4.30-upgrade-notes.md) — four `target` kinds, `event.view_result()`, `@filter.ui_action` |
 >
 > Sections marked `[version-independent]` are accurate on **both** ranges and are mirrored
 > in `plugin-views.md`; keep them in sync when editing.

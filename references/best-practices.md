@@ -184,7 +184,7 @@ AstrBot loads plugins from the **installation directory**, not the working direc
 
 ### MCP / local ZIP install (Scheme A) — true update vs false success
 
-When using Runtime `astrbot_plugin_install_path` (or WebUI local upload):
+When using Runtime `plugin_install_path` (or WebUI local upload):
 
 1. **Do not assume `success=true` means new source is loaded.** Same `metadata.version` re-upload often leaves previous files; component descriptions and runtime behavior may stay unchanged.
 2. **If behavior or component metadata did not change after install:**

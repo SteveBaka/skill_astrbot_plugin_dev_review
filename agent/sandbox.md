@@ -12,7 +12,7 @@ plugin can adapt **before** calling a tool instead of failing at execution time:
   "os": "darwin",            // platform.system().lower()
   "arch": "arm64",           // platform.machine(), unmodified
   "sandbox": {
-    "backend": "seatbelt",   // bubblewrap | seatbelt | null
+    "backend": "seatbelt",   // bubblewrap | seatbelt | appcontainer | null
     "status": "detected",    // detected | missing | unavailable | unsupported
     "error": "..."           // only when status == unavailable
   }
@@ -23,10 +23,19 @@ plugin can adapt **before** calling a tool instead of failing at execution time:
 `missing` = executable not found; `unavailable` = found but startup failed; `unsupported` =
 this platform has no Local process sandbox backend (`backend: null`).
 
-**Values are captured once at application startup** — after installing sandbox
-dependencies the operator must restart AstrBot to refresh them. Do not cache across
-restarts, and do not treat this as a live probe (it does not verify DNS or every
-permitted operation).
+Backend by platform (`process_sandbox/__init__.py`):
+
+| `os` | `backend` | Probe |
+| --- | --- | --- |
+| `linux` | `bubblewrap` | `shutil.which("bwrap")` |
+| `darwin` | `seatbelt` | `/usr/bin/sandbox-exec` |
+| `windows` | **`appcontainer`** (4.30+, #10466) | always `detected`; native AppContainer with workspace isolation, code execution and network controls |
+| anything else | `null` | `status: unsupported` |
+
+**Values are captured once at application startup** — `get_process_sandbox_status()` is
+`lru_cache(maxsize=1)`, so after installing sandbox dependencies the operator must restart
+AstrBot to refresh them. Do not cache across restarts, and do not treat this as a live probe
+(it does not verify DNS or every permitted operation).
 
 ## Access in Plugin
 
