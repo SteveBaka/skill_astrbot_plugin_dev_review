@@ -1,0 +1,170 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish (e.g. v2.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify before publishing
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install MCP + test dependencies
+        run: pip install -r mcp/requirements.txt
+
+      - name: Unit tests
+        working-directory: mcp
+        run: python -m pytest tests -q
+
+      - name: SKILL.md frontmatter parses
+        run: |
+          python - <<'PY'
+          import sys, yaml
+          text = open("SKILL.md", encoding="utf-8").read()
+          assert text.startswith("---"), "SKILL.md must start with YAML frontmatter"
+          end = text.index("\n---", 3)
+          fm = yaml.safe_load(text[3:end])
+          assert fm.get("name") == "skill_astrbot_plugin_dev_review", fm.get("name")
+          print("frontmatter ok:", fm["name"], sorted(fm["metadata"]))
+          PY
+
+      - name: Docs index covers every reference file
+        run: |
+          python - <<'PY'
+          import json, pathlib, sys
+          index = json.loads(pathlib.Path("mcp/docs_index.json").read_text(encoding="utf-8"))
+          listed = set(index.get("references", {}))
+          on_disk = {p.stem for p in pathlib.Path("references").glob("*.md")}
+          missing = sorted(on_disk - listed)
+          if missing:
+              sys.exit(f"references not registered in mcp/docs_index.json: {missing}")
+          print(f"docs index ok: {len(on_disk)} reference files registered")
+          PY
+
+  package:
+    name: Build skill package
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble package tree
+        run: |
+          set -euo pipefail
+          mkdir -p dist/skill_astrbot_plugin_dev_review
+          rsync -a \
+            --exclude='.git' \
+            --exclude='.venv' \
+            --exclude='__pycache__' \
+            --exclude='.pytest_cache' \
+            --exclude='.ruff_cache' \
+            --exclude='.DS_Store' \
+            --exclude='mcp/.error_kb.json' \
+            --exclude='dist' \
+            ./ dist/skill_astrbot_plugin_dev_review/
+          find dist -name '__pycache__' -type d -prune -exec rm -rf {} +
+
+      - name: Package size guard
+        run: |
+          set -euo pipefail
+          SIZE=$(du -sb dist/skill_astrbot_plugin_dev_review | cut -f1)
+          echo "uncompressed bytes: $SIZE"
+          if [ "$SIZE" -gt 16000000 ]; then
+            echo "::error::package exceeds the 16MB marketplace limit"
+            exit 1
+          fi
+
+      - name: Archive
+        run: |
+          cd dist
+          zip -r -q skill_astrbot_plugin_dev_review.zip skill_astrbot_plugin_dev_review
+          ls -lh skill_astrbot_plugin_dev_review.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skill-package
+          path: dist/skill_astrbot_plugin_dev_review.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: skill-package
+          path: dist
+
+      - name: Resolve tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Collect notes from the previous tag
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.tag.outputs.tag }}"
+          PREV=$(git tag --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
+          echo "previous tag: ${PREV:-<none>}" > notes.md
+          echo >> notes.md
+          if [ -n "${PREV:-}" ]; then
+            git log --no-merges --pretty='- %s' "${PREV}..${TAG}" >> notes.md
+          else
+            git log --no-merges --pretty='- %s' -n 30 >> notes.md
+          fi
+          {
+            echo
+            echo "### Package"
+            echo
+            echo "\`skill_astrbot_plugin_dev_review.zip\` — verify \`SKILL.md\` frontmatter and \`mcp/docs_index.json\` are in sync after extracting."
+          } >> notes.md
+          cat notes.md
+
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/skill_astrbot_plugin_dev_review.zip --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" \
+              dist/skill_astrbot_plugin_dev_review.zip \
+              --title "$TAG" \
+              --notes-file notes.md \
+              --verify-tag
+          fi
