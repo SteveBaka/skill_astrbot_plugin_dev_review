@@ -1,6 +1,6 @@
 {
   "agent": {
-    "agent-runner": "Agent Runner (v4.7.0+)",
+    "agent-runner": "Agent Runner (run_turn, AgentRun, tool-session rules)",
     "context-compression": "Context Compression",
     "conversation": "Conversation and Dialog Branches",
     "cron": "Scheduled Tasks (Cron)",

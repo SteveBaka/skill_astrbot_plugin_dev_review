@@ -549,7 +549,7 @@ skill_astrbot_plugin_dev_review/
 │   ├── subagents.md                      # 子智能体 Handoff
 │   ├── official-tools.md                 # 官方内置工具列表
 │   ├── sandbox.md                        # 沙盒运行时 API
-│   ├── agent-runner.md                   # Agent Runner (v4.7.0+)
+│   ├── agent-runner.md                   # Agent Runner + run_turn / AgentRun
 │   ├── context-compression.md            # 上下文压缩参数
 │   ├── persona-control.md                # 人格管理 CRUD
 │   └── register-skill.md                 # Skill 注册

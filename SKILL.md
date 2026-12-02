@@ -575,7 +575,7 @@ skill_astrbot_plugin_dev_review/
 │   ├── subagents.md                      # Sub-agent handoff
 │   ├── official-tools.md                 # Built-in tool list
 │   ├── sandbox.md                        # Sandbox runtime
-│   ├── agent-runner.md                   # Agent Runner (v4.7.0+)
+│   ├── agent-runner.md                   # Agent Runner + run_turn / AgentRun
 │   ├── context-compression.md            # Context compression
 │   ├── persona-control.md                # Persona management
 │   └── register-skill.md                 # Skill registration
