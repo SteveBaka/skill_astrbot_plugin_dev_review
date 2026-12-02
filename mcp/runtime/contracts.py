@@ -157,13 +157,13 @@ CONTRACT_PROVENANCE: dict[str, dict[str, str]] = {
     "public-api-web": {
         "source_type": "tag",
         "ref": "docs/en/dev/star/guides/plugin-pages.md + astrbot/api/web.py "
-        "(still recommended on v4.28.1 tag)",
+        "(verified on the v4.30.1 tag)",
         "note": "New plugins use astrbot.api.web helpers; Quart remains a legacy load path.",
     },
     "public-api-adapter": {
         "source_type": "tag",
         "ref": "docs/en/dev/plugin-platform-adapter.md + astrbot/api/platform/__init__.py "
-        "(v4.28.1 re-export unchanged)",
+        "(re-export verified on the v4.30.1 tag)",
         "note": "register_platform_adapter public path is astrbot.api.platform; "
         "MessageSesion lives in core.platform.message_session (official docs).",
     },

@@ -140,16 +140,15 @@ Anthropic requests now raise instead of silently degrading:
 ValueError: Anthropic tool '<name>' input schema must have an object root.
 ```
 
-Before 4.29, `anthropic_schema()` copied only `properties` and `required`, quietly dropping
-every other JSON Schema constraint. It now does
+`anthropic_schema()` does
 `input_schema.update(copy.deepcopy(tool.parameters))`, preserving `$ref`, `oneOf`,
 numeric ranges and other constraints — and it **rejects a non-object root**.
 
-| Declaration | 4.28.x | 4.29.0+ |
-|---|---|---|
-| `{"type": "object", "properties": {...}}` | fine | fine |
-| `{"properties": {...}}` (root type omitted) | fine | fine — defaults to `object` |
-| `{"type": "array", ...}` / `{"type": "string", ...}` | constraints dropped, call went out | **`ValueError`** |
+| Declaration | Result on 4.30+ |
+|---|---|
+| `{"type": "object", "properties": {...}}` | fine |
+| `{"properties": {...}}` (root type omitted) | fine — defaults to `object` |
+| `{"type": "array", ...}` / `{"type": "string", ...}` | **`ValueError`** |
 
 Also: `openai_schema()` sorts tools by name for prompt-cache stability, so **registration
 order is not schema order** — keep tool names unique, or the wrong one silently shadows

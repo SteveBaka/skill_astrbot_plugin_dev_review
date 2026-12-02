@@ -56,9 +56,9 @@ await cron_mgr.add_basic_job(
 > | `[]` | reserved only |
 > | `["*"]` / absent | everything |
 >
-> Consequence for plugins: on 4.29+ a plugin scheduled/managed by a profile that does not
-> include you in `plugin_set` will see its scheduled-task hooks go silent — this is not a
-> bug in your plugin. On 4.28.x the filter was not applied to cron agents.
+> Consequence for plugins: a plugin scheduled/managed by a profile that does not include
+> you in `plugin_set` will see its scheduled-task hooks go silent — this is not a bug in
+> your plugin.
 
 > **Dashboard (v4.28+)**: Agent Runner settings are **embedded in each profile**, not a
 > standalone model-provider page. Logs / traces / conversations live under **Data & Logs**.
