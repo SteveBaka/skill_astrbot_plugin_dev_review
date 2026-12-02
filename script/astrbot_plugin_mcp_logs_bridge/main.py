@@ -24,7 +24,7 @@ from mcp.shared.message import SessionMessage
 from mcp.types import JSONRPCMessage, TextContent, Tool
 
 PLUGIN_NAME = "astrbot_plugin_mcp_logs_bridge"
-PLUGIN_VERSION = "0.1.6"
+PLUGIN_VERSION = "0.1.7"
 TOKEN_HEADER = "X-MCP-Token"
 _TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})")
 
@@ -32,10 +32,11 @@ _TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})")
 class MCPLogsBridge(Star):
     """在 AstrBot 进程内宿主一个 MCP SSE 服务器，同步暴露运行日志。
 
-    适配基线：AstrBot **4.27.4 / 4.28.1**（生产验证）。公开 OpenAPI 仍无
-    API-key 可读的 `/logs/*`（需 dashboard-only `system` scope），故继续用
-    进程内 LogBroker。Web 端点一律使用 **public** `astrbot.api.web`
-    （官方 plugin-pages 推荐；Quart 兼容层未使用）。
+    适配基线：AstrBot **>=4.30**（4.30.1 起为最低支持版本；生产验证 4.27.4 /
+    4.28.1 / 4.30.x）。公开 OpenAPI 仍无 API-key 可读的 `/logs/*`（需
+    dashboard-only `system` scope；该 scope 不在 `ALL_OPEN_API_SCOPES` 内，
+    API key 永远拿不到），故继续用进程内 LogBroker。Web 端点一律使用
+    **public** `astrbot.api.web`（官方 plugin-pages 推荐；Quart 兼容层未使用）。
 
     数据源优先使用进程内共享的 LogBroker（log_cache 最近 500 条，含
     level/time/data/category），与 Dashboard `/logs/history` 同源。logs_tail /
@@ -110,15 +111,11 @@ class MCPLogsBridge(Star):
     def _resolve_broker(self):
         if self._broker is not None:
             return self._broker
-        try:
-            pr = web_request._get_current()
-            lifecycle = pr._request.app.state.core_lifecycle
-            broker = getattr(lifecycle, "log_broker", None)
-            if broker is not None:
-                self._broker = broker
-                return broker
-        except Exception:
-            pass
+        # LogManager._log_broker is assigned at startup (main.py: LogBroker() →
+        # LogManager.set_queue_handler), so this is the stable path across 4.27–4.30.x.
+        # Do NOT reach for `web_request._get_current()._request.app.state`: the proxy
+        # returns PluginRequest, whose `_request` is a raw FastAPI Request with no
+        # `.app.state`, so that lookup can never succeed.
         try:
             from astrbot.core import LogManager
 
@@ -269,7 +266,10 @@ class MCPLogsBridge(Star):
                             },
                             "source": {
                                 "type": "string",
-                                "description": '"auto" (default, cache first) or "file" (force log file)',
+                                "description": (
+                                    '"auto" (default, cache first) or '
+                                    '"file" (force log file)'
+                                ),
                                 "default": "auto",
                             },
                         },
@@ -308,17 +308,25 @@ class MCPLogsBridge(Star):
                             },
                             "source": {
                                 "type": "string",
-                                "description": '"auto" (default, cache) or "file" (search log file)',
+                                "description": (
+                                    '"auto" (default, cache) or "file" (search log file)'
+                                ),
                                 "default": "auto",
                             },
                             "since": {
                                 "type": "string",
-                                "description": "inclusive start time, 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS' (file source)",
+                                "description": (
+                                    "inclusive start time, 'YYYY-MM-DD' or "
+                                    "'YYYY-MM-DD HH:MM:SS' (file source)"
+                                ),
                                 "default": "",
                             },
                             "until": {
                                 "type": "string",
-                                "description": "inclusive end time, 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS' (file source)",
+                                "description": (
+                                    "inclusive end time, 'YYYY-MM-DD' or "
+                                    "'YYYY-MM-DD HH:MM:SS' (file source)"
+                                ),
                                 "default": "",
                             },
                         },
