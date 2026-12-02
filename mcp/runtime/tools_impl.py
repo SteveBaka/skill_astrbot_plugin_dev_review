@@ -21,6 +21,7 @@ Analysis of expected outcomes (for operators):
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .client import AstrBotClient
@@ -29,6 +30,65 @@ from .config import load_config
 
 def _dumps(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, indent=2, default=str)
+
+
+def _parse_version(text: str) -> tuple[int, ...] | None:
+    """Extract a leading dotted-numeric version, e.g. "4.30.0" -> (4, 30, 0)."""
+    m = re.match(r"^v?(\d+(?:\.\d+)*)", (text or "").strip())
+    if not m:
+        return None
+    return tuple(int(x) for x in m.group(1).split("."))
+
+
+def _check_expected_core(client: Any, cfg: Any) -> dict[str, Any]:
+    """Compare the live core version against ASTRBOT_EXPECT_CORE.
+
+    GET /api/v1/stats/version needs the `system` scope, which this skill does not
+    request, so treat an auth failure as "unknown" rather than a mismatch: a false
+    "your core is too old" would be worse than no signal.
+    """
+    expected = _parse_version(cfg.expect_core)
+    out: dict[str, Any] = {
+        "expect": cfg.expect_core,
+        "strict": cfg.strict_version,
+        "actual": None,
+        "satisfied": None,
+    }
+    try:
+        resp = client.get("/api/v1/stats/version")
+    except Exception as exc:  # noqa: BLE001 — never break runtime_info on this probe
+        out["note"] = f"version probe failed: {exc!r}"
+        return out
+    if not resp.ok:
+        status = getattr(resp, "status", None) or getattr(resp, "status_code", None)
+        out["note"] = (
+            f"version probe unavailable (HTTP {status}); /stats/version needs the "
+            "`system` scope, which this skill deliberately does not request. "
+            "Ask the user to confirm their core version."
+        )
+        return out
+    payload = resp.data if isinstance(resp.data, dict) else {}
+    inner = payload.get("data", payload) if isinstance(payload, dict) else {}
+    actual_raw = ""
+    if isinstance(inner, dict):
+        actual_raw = str(inner.get("version") or "")
+    actual = _parse_version(actual_raw)
+    out["actual"] = actual_raw or None
+    if expected is None or actual is None:
+        out["note"] = "could not parse one of the versions"
+        return out
+    # Compare on the expected precision: "4.30" means >= 4.30
+    width = len(expected)
+    satisfied = actual[:width] >= expected
+    out["satisfied"] = satisfied
+    if not satisfied:
+        out["warning"] = (
+            f"LIVE CORE IS {actual_raw} BUT THIS SKILL TARGETS >= {cfg.expect_core}. "
+            "Generated plugins assume the 4.30 surface (four view targets, "
+            "view_result, ui_action, public astrbot.api paths). Ask the user to "
+            "upgrade before generating or installing plugin code."
+        )
+    return out
 
 
 def astrbot_runtime_info(probe: bool = True) -> str:
@@ -54,7 +114,7 @@ def astrbot_runtime_info(probe: bool = True) -> str:
             "astrbot_plugin_set_enabled",
             "astrbot_plugin_reload",
             "astrbot_plugin_pack_preview",
-            "astrbot_plugin_install_path",
+            "plugin_install_path",
             "astrbot_plugin_uninstall",
             "astrbot_providers_brief",
             "astrbot_config_profiles_brief",
@@ -63,9 +123,9 @@ def astrbot_runtime_info(probe: bool = True) -> str:
             "astrbot_chat_sessions_brief",
             "astrbot_chat_probe",
             "astrbot_chat_sessions_cleanup",
-            "astrbot_review_path",
-            "astrbot_scaffold_plugin",
-            "astrbot_smoke_suite",
+            "review_path",
+            "scaffold_plugin",
+            "smoke_suite",
             "astrbot_plugin_log_level_get",
             "astrbot_plugin_log_level_set",
             "astrbot_plugin_failed_remove",
@@ -102,6 +162,13 @@ def astrbot_runtime_info(probe: bool = True) -> str:
             ),
         }
         return _dumps(out)
+
+    # [4.30 readiness] Assert the live core meets ASTRBOT_EXPECT_CORE even when the
+    # heavier plugin probe is skipped — this is the cheapest possible check.
+    # Warn-only unless ASTRBOT_STRICT_VERSION is on, so it is safe to enable before
+    # the user upgrades.
+    if cfg.expect_core:
+        out["core_version"] = _check_expected_core(AstrBotClient(cfg), cfg)
 
     if not probe:
         out["probe"] = {"skipped": True, "reason": "probe=false"}

@@ -22,6 +22,16 @@ Env (P0 read + P1 manage):
   ASTRBOT_CHAT_SMOKE_SESSION_ID  Fixed smoke session id for chat_probe
                            (default: mcp-smoke-<username>; user manages it in
                            Dashboard WebChat).
+
+4.30 readiness (warn-only by default, never blocks the MCP process):
+  ASTRBOT_EXPECT_CORE    Expected core version, e.g. "4.30". When set, runtime_info
+                         reports whether the live instance satisfies it.
+  ASTRBOT_STRICT_VERSION "true"/"1" marks a confirmed mismatch as blocking. NOTE:
+                         /stats/version requires the `system` scope, which this skill
+                         deliberately does not request, so the probe usually returns
+                         403 and the comparison stays "unknown" rather than failing.
+                         Treat this as a best-effort signal; the authoritative check
+                         is asking the user (Dashboard -> About).
 """
 
 from __future__ import annotations
@@ -62,6 +72,8 @@ class RuntimeConfig:
     allow_chat_probe: bool
     chat_username: str
     chat_config_name: str
+    expect_core: str = ""
+    strict_version: bool = False
 
     @property
     def enabled(self) -> bool:
@@ -102,6 +114,8 @@ class RuntimeConfig:
             "allow_chat_probe": self.allow_chat_probe,
             "chat_username_configured": bool(self.chat_username),
             "chat_config_name_default": self.chat_config_name or "plugin_dev_skill",
+            "expect_core": self.expect_core or None,
+            "strict_version": self.strict_version,
             # [RUNTIME] These are MCP-host ENV GATES, NOT indicators of the AstrBot
             # API key's scopes. allow_chat_probe=false just means chat_probe needs
             # confirm_probe=true per call; chat_username_configured=false just means
@@ -221,4 +235,6 @@ def load_config() -> RuntimeConfig:
         allow_chat_probe=_env_bool("ASTRBOT_ALLOW_CHAT_PROBE", False),
         chat_username=chat_user,
         chat_config_name=chat_cfg,
+        expect_core=(os.environ.get("ASTRBOT_EXPECT_CORE") or "").strip(),
+        strict_version=_env_bool("ASTRBOT_STRICT_VERSION", False),
     )

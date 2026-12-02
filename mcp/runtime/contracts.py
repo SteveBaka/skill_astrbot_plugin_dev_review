@@ -19,15 +19,19 @@ import re
 PLUGIN_NAME_RE = re.compile(r"^astrbot_plugin_[a-z0-9_]+$")
 
 # Skill-generated plugin metadata default (NOT the official docs teaching example).
-# Official plugin-new.md examples use ">=4.16,<5"; this skill encodes 4.27+ contracts
-# (H1-B command args smoke, astrbot.api.web scaffold, log-level notes).
-# Validated on production cores **4.27.4 and 4.28.1** (typed args / command_group /
-# message_str remainder; no Star filter/API break in v4.28.1 tag surface).
-# Raise to ">=4.28,<5" only when templates actually depend on 4.28-only APIs.
-SCAFFOLD_ASTRBOT_VERSION = ">=4.27,<5"
+# Official plugin-new.md examples use ">=4.16,<5"; this skill encodes 4.30+ contracts
+# (public astrbot.api.agents imports, Views targets, ui_action/button_action filters).
+# Validated against the v4.30.0 tag surface (252 commits over v4.29.3; zero removed
+# filters, two added). v4.30.0 also hard-requires Python >=3.12 at startup, which this
+# floor makes explicit for anyone reading metadata.yaml.
+# v4.30.1 (#11585) makes the declared range a HARD gate at install time: the archive
+# metadata is checked before extraction and dependencies, and `ignore_version_check`
+# is deprecated plus no longer honoured by the install endpoints.
+# Raise further only when templates actually depend on newer-only APIs.
+SCAFFOLD_ASTRBOT_VERSION = ">=4.30,<5"
 OFFICIAL_TEACHING_ASTRBOT_VERSION = ">=4.16,<5"
 # Production cores where skill contracts were smoke-tested
-SKILL_VALIDATED_CORES = ("4.27.4", "4.28.1")
+SKILL_VALIDATED_CORES = ("4.27.4", "4.28.1", "4.29.0", "4.30.0", "4.30.1")
 
 # ── FIX-00 import contracts ────────────────────────────────────
 
@@ -47,7 +51,7 @@ WRONG_FROM_API: dict[str, str] = {
     "Image": "from astrbot.api.message_components import Image",
     "MessageChain": "from astrbot.api.event import MessageChain",
     "session_waiter": "from astrbot.core.utils.session_waiter import session_waiter",
-    "FunctionTool": "from astrbot.core.agent.tool import FunctionTool",
+    "FunctionTool": "from astrbot.api import FunctionTool  # 4.30+ public; <=4.29 needs astrbot.core.agent.tool",
     "Platform": "from astrbot.api.platform import Platform",
 }
 
@@ -65,6 +69,11 @@ DEPRECATED_FILTER_ATTRS: frozenset[str] = frozenset()
 #           on_platform_loaded, on_using_llm_tool, on_waiting_llm_request,
 #           EventMessageType(-Filter), PermissionType(-Filter),
 #           PlatformAdapterType(-Filter), CustomFilter, EventType, MessageType
+#   v4.30.0: + ui_action (UIActionFilter), button_action (ButtonActionFilter)
+#           — verified by mcp/scripts/check_contract_drift.py against the v4.30.0 tag;
+#           register_* decorators went 23 -> 24, filter modules 8 -> 10.
+#           `ui_action` matches plugin View actions (UIInteraction) ONLY; portable
+#           buttons still use `button_action` (ButtonInteraction).
 FILTER_ATTR_KNOWN: frozenset[str] = frozenset(
     {
         # v3.4.0 era
@@ -92,6 +101,9 @@ FILTER_ATTR_KNOWN: frozenset[str] = frozenset(
         "on_platform_loaded",
         "on_using_llm_tool",
         "on_waiting_llm_request",
+        # v4.30.0 additions
+        "ui_action",
+        "button_action",
         # constants / filter classes re-exported for isinstance use
         "EventMessageType",
         "EventMessageTypeFilter",
@@ -100,6 +112,8 @@ FILTER_ATTR_KNOWN: frozenset[str] = frozenset(
         "PlatformAdapterType",
         "PlatformAdapterTypeFilter",
         "CustomFilter",
+        "UIActionFilter",
+        "ButtonActionFilter",
     }
 )
 

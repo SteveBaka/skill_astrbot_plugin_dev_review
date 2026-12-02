@@ -610,7 +610,7 @@ This is a **framework-only** platform adapter (not a drop-in working bridge).
 2. Convert inbound messages → `AstrBotMessage` and `commit_event(...)`.
 3. Implement `send_by_session` for outbound `MessageChain`.
 4. Read official: `docs/en/dev/plugin-platform-adapter.md` and skill `platform_adapters/adapter_interface.md`.
-5. Static check: `astrbot_review_path` with adapter profile (or review after scaffold).
+5. Static check: `review_path` with adapter profile (or review after scaffold).
 6. **Smoke**: provide a working adapter plugin instance — full E2E is not covered by WebChat smoke_suite.
 
 ## Config (official `astrbot/core/platform/register.py`)
@@ -630,7 +630,7 @@ This is a **framework-only** platform adapter (not a drop-in working bridge).
 `Star` subclass (`XxxPlugin(Star)`) so star_manager loads it. This frame ships both.
 Missing the Star class → "未通过 Star 注册".
 
-Static: `astrbot_review_path(path, profile="adapter")`.
+Static: `review_path(path, profile="adapter")`.
 """
 
 

@@ -86,8 +86,8 @@ _SIGNATURES: list[tuple[re.Pattern[str], str, str | None, str]] = [
         re.compile(r"has no attribute ['\"]on_(keyword|full_match|regex)['\"]"),
         "deprecated_filter_api",
         "FIX-21",
-        "on_keyword/on_full_match/on_regex removed in v4.x — "
-        "use event_message_type + Python matching.",
+        "on_keyword/on_full_match/on_regex never existed in AstrBot (not removed in v4.x) — "
+        "use event_message_type + Python matching; the verified regex decorator is filter.regex.",
     ),
     (
         re.compile(r"has no attribute ['\"]config['\"]"),

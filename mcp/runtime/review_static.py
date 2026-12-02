@@ -39,9 +39,7 @@ from .contracts import (
 
 # First path segment after get_astrbot_data_path() that is not a FIX-39 hit.
 # plugin_data = correct plugin root; others = core system dirs (read-only for plugins).
-_DATA_PATH_OK_ROOTS = frozenset(
-    {"plugin_data", "logs", "metadata", "plugins", "config", "temp"}
-)
+_DATA_PATH_OK_ROOTS = frozenset({"plugin_data", "logs", "metadata", "plugins", "config", "temp"})
 
 # Re-export names used by tests / external callers
 _STDLIB_HINT = STDLIB_TOP_LEVEL
@@ -124,6 +122,101 @@ def scan_tool_schema_root(rel: str, tree: ast.AST) -> list[Finding]:
                 keys = {_const_str(k) for k in d.keys if isinstance(k, ast.Constant)}
                 if "properties" in keys:  # looks like a tool param schema
                     check_dict(d, getattr(d, "lineno", node.lineno))
+    return findings
+
+
+def scan_views_contract(rel: str, tree: ast.AST) -> list[Finding]:
+    """FIX-42: plugin View usage that cannot work on AstrBot 4.30+.
+
+    Catches three mistakes that only surface at runtime:
+      1. `@filter.ui_action` delegating to `get_button_interaction()` without a
+         matching `@filter.button_action` — `ui_action` matches View actions only.
+      2. `event.view_result(name=...)` without a non-empty `text=` — core raises
+         ``ValueError: Creating a view requires a name and fallback text.``
+      3. `event.view_result(...)` update calls (no `name=`) passing `text=` or
+         `title=` — core raises ``ValueError: A view update cannot replace ...``.
+    """
+    findings: list[Finding] = []
+    has_ui_action = False
+    has_button_action = False
+    has_button_usage = False
+    view_result_calls: list[ast.Call] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "ui_action":
+            has_ui_action = True
+        if isinstance(node, ast.Attribute) and node.attr == "button_action":
+            has_button_action = True
+        if isinstance(node, ast.Attribute) and node.attr == "get_button_interaction":
+            has_button_usage = True
+        if isinstance(node, ast.Call) and _call_func_name(node.func) == "view_result":
+            view_result_calls.append(node)
+
+    if has_ui_action and has_button_usage and not has_button_action:
+        findings.append(
+            Finding(
+                "FIX-42",
+                "error",
+                rel,
+                0,
+                "`filter.ui_action` delegating to `get_button_interaction()` — these "
+                "are separate surfaces",
+                "`@filter.ui_action` matches plugin View actions (UIInteraction) "
+                "ONLY. Portable buttons need `@filter.button_action` + "
+                "`event.get_button_interaction()` (FIX-42).",
+            )
+        )
+
+    for call in view_result_calls:
+        kw = {k.arg: k.value for k in call.keywords}
+        name_node = kw.get("name")
+        text_node = kw.get("text")
+        creating = name_node is not None and not (
+            isinstance(name_node, ast.Constant) and name_node.value is None
+        )
+        text_literal = _const_str(text_node) if isinstance(text_node, ast.Constant) else None
+        if creating:
+            if text_node is None or (text_literal is not None and not text_literal.strip()):
+                findings.append(
+                    Finding(
+                        "FIX-42",
+                        "error",
+                        rel,
+                        getattr(call, "lineno", 0),
+                        "view_result(name=...) without a non-empty `text=`",
+                        "Creating a card requires fallback text: "
+                        'event.view_result(name="x", data={...}, text="..."). '
+                        "`text` is what the model sees and what platforms without "
+                        "support_ui_interaction render (FIX-42).",
+                    )
+                )
+        else:
+            if text_node is not None:
+                findings.append(
+                    Finding(
+                        "FIX-42",
+                        "error",
+                        rel,
+                        getattr(call, "lineno", 0),
+                        "view_result() update call passes `text=`",
+                        "Omitting `name` means UPDATE, which must not replace the "
+                        "tool's text result or title - core raises ValueError. Pass "
+                        "only `data=` on updates (FIX-42).",
+                    )
+                )
+            if kw.get("title") is not None:
+                findings.append(
+                    Finding(
+                        "FIX-42",
+                        "error",
+                        rel,
+                        getattr(call, "lineno", 0),
+                        "view_result() update call passes `title=`",
+                        "Update mode cannot replace its title - core raises "
+                        "ValueError. `title` is only valid when creating with "
+                        "`name=` (FIX-42).",
+                    )
+                )
     return findings
 
 
@@ -595,6 +688,7 @@ class _FileChecker(ast.NodeVisitor):
         self.check_unused_imports()
         self.findings.extend(scan_data_root_paths(self.rel, self.tree))
         self.findings.extend(scan_tool_schema_root(self.rel, self.tree))
+        self.findings.extend(scan_views_contract(self.rel, self.tree))
         return self
 
 

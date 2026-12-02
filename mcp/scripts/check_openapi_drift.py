@@ -199,21 +199,15 @@ def load_baseline(path: Path = BASELINE_PATH) -> dict[str, list[str]]:
     if not isinstance(accepted, dict):
         print(f"[drift] WARNING: {path.name} has no 'accepted_drift' object; ignoring it")
         return empty_drift()
-    return {
-        key: [p for p in accepted.get(key, []) if isinstance(p, str)] for key in DRIFT_KEYS
-    }
+    return {key: [p for p in accepted.get(key, []) if isinstance(p, str)] for key in DRIFT_KEYS}
 
 
 def split_by_baseline(
     drift: dict[str, list[str]], accepted: dict[str, list[str]]
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """Split raw drift into (new_drift, stale_baseline_entries)."""
-    new = {
-        key: [p for p in drift[key] if p not in set(accepted[key])] for key in DRIFT_KEYS
-    }
-    stale = {
-        key: [p for p in accepted[key] if p not in set(drift[key])] for key in DRIFT_KEYS
-    }
+    new = {key: [p for p in drift[key] if p not in set(accepted[key])] for key in DRIFT_KEYS}
+    stale = {key: [p for p in accepted[key] if p not in set(drift[key])] for key in DRIFT_KEYS}
     return new, stale
 
 

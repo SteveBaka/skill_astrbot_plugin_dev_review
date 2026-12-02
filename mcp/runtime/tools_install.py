@@ -36,9 +36,50 @@ from .client import AstrBotClient, encode_plugin_id
 from .config import load_config, mutation_denied_payload
 from .zip_pack import pack_plugin_directory
 
+_VERSION_SUPPORT_ENDPOINT = "/api/v1/plugins/version-support/check"
+
 
 def _dumps(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, indent=2, default=str)
+
+
+def _precheck_astrbot_version(client: AstrBotClient, plugin_dir: Path) -> dict[str, Any]:
+    """Ask core whether this plugin's declared range installs here.
+
+    4.30.1 (#11585) rejects an incompatible archive *before* extraction, so a
+    failed upload would burn a round-trip and leave no partial install. Checking
+    first turns that into a clear, actionable error. `plugin` scope only — no
+    dashboard login needed.
+    """
+    meta = plugin_dir / "metadata.yaml"
+    try:
+        import yaml
+
+        fields = yaml.safe_load(meta.read_text(encoding="utf-8")) or {}
+    except Exception as exc:  # noqa: BLE001
+        return {"checked": False, "reason": f"metadata.yaml unreadable: {exc}"}
+    spec = fields.get("astrbot_version")
+    if not spec:
+        return {
+            "checked": False,
+            "reason": "metadata.yaml declares no astrbot_version (always supported)",
+        }
+    res = client.post(_VERSION_SUPPORT_ENDPOINT, json_body={"astrbot_version": str(spec)})
+    if not res.ok:
+        return {
+            "checked": False,
+            "astrbot_version": str(spec),
+            "error_kind": res.error_kind,
+            "error": res.error,
+        }
+    data = res.data.get("data") if isinstance(res.data, dict) else None
+    supported = bool(data.get("supported")) if isinstance(data, dict) else None
+    return {
+        "checked": True,
+        "astrbot_version": str(spec),
+        "supported": supported,
+        "message": (data or {}).get("message"),
+    }
 
 
 def _sha256_hex(data: bytes) -> str:
@@ -461,7 +502,10 @@ def astrbot_plugin_install_path(
     path: absolute or ~ path to plugin root (must contain metadata.yaml + main.py)
     enable: PATCH enabled=true after install (default true)
     reload: POST reload after install (default true) — main update loop
-    ignore_version_check: reserved / future form field if API accepts extra fields
+    ignore_version_check: DEPRECATED since AstrBot 4.30.1 (#11585) and a no-op here.
+        The server checks the declared range before extraction and no longer honours
+        the flag; install_path pre-checks with `/plugins/version-support/check` and
+        refuses to upload an incompatible plugin. Fix metadata instead.
     force_refresh: if true and plugin already present, uninstall(keep config+data)
         then upload once — use when same-version re-upload leaves stale code.
         Default false: never auto-uninstall.
@@ -596,6 +640,27 @@ def astrbot_plugin_install_path(
                 }
             )
 
+    # 4.30.1 (#11585): the server validates the declared range before extraction and
+    # before installing dependencies; an incompatible archive is rejected outright.
+    # Check first so the caller gets a clear reason instead of a generic upload error.
+    version_precheck = _precheck_astrbot_version(client, plugin_dir)
+    if version_precheck.get("checked") and version_precheck.get("supported") is False:
+        return _dumps(
+            {
+                "ok": False,
+                "error": "astrbot_version not supported by the running core; upload not "
+                "attempted (4.30.1 rejects the archive before extraction).",
+                "error_kind": "astrbot_version_unsupported",
+                "plugin_id": guessed_id,
+                "version_precheck": version_precheck,
+                "hint": (
+                    "Widen/narrow metadata.yaml astrbot_version to match the running "
+                    "core, or upgrade the core. `ignore_version_check` is deprecated and "
+                    "no longer bypasses this check."
+                ),
+            }
+        )
+
     upload, plugin_id, steps = _run_upload_enable_reload(
         client,
         zip_name=zip_name,
@@ -618,6 +683,7 @@ def astrbot_plugin_install_path(
         "clear_failed": bool(clear_failed),
         "stale_failed": stale_failed,
         "pre_clear_failed": pre_clear_failed,
+        "version_precheck": version_precheck,
         "pack_main_py_sha256_16": main_hash,
         "snapshot_before": {
             "present": before_snap.get("present"),

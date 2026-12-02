@@ -584,7 +584,9 @@ class TestToolSchemaRoot:
     def test_accepts_object_root(self):
         from runtime.review_static import review_plugin_directory
 
-        d = self._plugin('TOOL_PARAMS = {"type": "object", "properties": {"a": {"type": "string"}}}\n')
+        d = self._plugin(
+            'TOOL_PARAMS = {"type": "object", "properties": {"a": {"type": "string"}}}\n'
+        )
         assert not [f for f in review_plugin_directory(d).findings if f.rule == "FIX-40"]
 
     def test_accepts_omitted_type(self):
@@ -598,3 +600,98 @@ class TestToolSchemaRoot:
 
         d = self._plugin('OTHER_SCHEMA = {"type": "array"}\n')
         assert not [f for f in review_plugin_directory(d).findings if f.rule == "FIX-40"]
+
+
+class TestViewsContract:
+    """FIX-42: 4.30 View API misuse that raises ValueError at runtime."""
+
+    @staticmethod
+    def _plugin(main_src: str):
+        import pathlib
+        import tempfile
+
+        d = pathlib.Path(tempfile.mkdtemp())
+        (d / "metadata.yaml").write_text(
+            "name: astrbot_plugin_t\ndesc: d\nversion: '1.0'\nauthor: a\n"
+        )
+        (d / "main.py").write_text(main_src)
+        return d
+
+    def _hits(self, src: str):
+        from runtime.review_static import review_plugin_directory
+
+        return [
+            f for f in review_plugin_directory(self._plugin(src)).findings if f.rule == "FIX-42"
+        ]
+
+    def test_flags_create_without_text(self):
+        hits = self._hits(
+            "class P:\n"
+            "    @filter.command('c')\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(name='card', data={'a': 1})\n"
+        )
+        assert len(hits) == 1
+        assert hits[0].severity == "error"
+        assert "text" in hits[0].message
+
+    def test_flags_blank_text(self):
+        hits = self._hits(
+            "class P:\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(name='card', data={}, text='   ')\n"
+        )
+        assert len(hits) == 1
+
+    def test_flags_update_with_text(self):
+        hits = self._hits(
+            "class P:\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(data={'a': 2}, text='nope')\n"
+        )
+        assert len(hits) == 1
+        assert "update" in hits[0].message
+
+    def test_flags_update_with_title(self):
+        hits = self._hits(
+            "class P:\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(data={'a': 2}, title='T')\n"
+        )
+        assert len(hits) == 1
+
+    def test_flags_ui_action_with_button_interaction(self):
+        hits = self._hits(
+            "from astrbot.api.event import filter\n"
+            "from astrbot.api.message_components import ButtonInteraction\n"
+            "class P:\n"
+            "    @filter.ui_action('x:y')\n"
+            "    async def c(self, event):\n"
+            "        bi = event.get_button_interaction()\n"
+            "        yield event.view_result(data={})\n"
+        )
+        assert len(hits) == 1
+        assert "ui_action" in hits[0].message
+
+    def test_accepts_valid_create(self):
+        assert not self._hits(
+            "class P:\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(name='card', data={'a': 1}, text='ok')\n"
+        )
+
+    def test_accepts_valid_update(self):
+        assert not self._hits(
+            "class P:\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(data={'a': 3})\n"
+        )
+
+    def test_accepts_button_action_alone(self):
+        assert not self._hits(
+            "from astrbot.api.message_components import ButtonInteraction\n"
+            "class P:\n"
+            "    @filter.button_action('x:y')\n"
+            "    async def c(self, event):\n"
+            "        yield event.plain_result('ok')\n"
+        )

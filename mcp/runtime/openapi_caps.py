@@ -60,7 +60,8 @@ def version_at_least(raw: str | None, minimum: str) -> bool | None:
 
 
 # ── Feature matrix (public OpenAPI templates) ────────────────────────────
-# min_core: documentation hint when path detection is unavailable.
+# min_core: documentation hint when path detection is unavailable. The skill baseline is
+# 4.30 — never let a fallback below it read as "supported on an older core".
 # fallback: what skill MCP / user should use on older cores.
 OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
     "install_upload": {
@@ -76,7 +77,7 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
         "methods": ["post"],
         "min_core": "4.27",
         "mutations": True,
-        "fallback": "astrbot_plugin_install_path",
+        "fallback": "plugin_install_path",
         "note": "Install from remote package URL (OpenAPI PluginUrlInstallRequest: url required)",
     },
     "install_git": {
@@ -84,7 +85,7 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
         "methods": ["post"],
         "min_core": "4.27",
         "mutations": True,
-        "fallback": "astrbot_plugin_install_path",
+        "fallback": "plugin_install_path",
         "note": "Install from git (PluginRepositoryInstallRequest: repository required, ref optional)",
     },
     "install_github": {
@@ -92,7 +93,7 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
         "methods": ["post"],
         "min_core": "4.27",
         "mutations": True,
-        "fallback": "astrbot_plugin_install_path",
+        "fallback": "plugin_install_path",
         "note": "Install from GitHub repo shorthand",
     },
     "plugin_update": {
@@ -100,7 +101,7 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
         "methods": ["post"],
         "min_core": "4.27",
         "mutations": True,
-        "fallback": "astrbot_plugin_install_path",
+        "fallback": "plugin_install_path",
         "note": "Marketplace/source update for one plugin",
     },
     "plugin_update_all": {
@@ -148,7 +149,7 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
         "methods": ["post"],
         "min_core": "4.27",
         "mutations": False,
-        "fallback": "assume skill floor >=4.27 for generated plugins",
+        "fallback": "assume skill floor >=4.30 for generated plugins",
         "note": "Official astrbot_version gate probe",
     },
     "plugin_extensions": {

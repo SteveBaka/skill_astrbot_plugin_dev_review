@@ -43,7 +43,9 @@ class TestPackFixturePlugin:
             assert name.startswith("astrbot_plugin_quiz/")
 
     def test_zip_filename_strips_v_prefix(self, fixture_plugin_dir):
-        # metadata version v1.0.0 → filename ...-1.0.0.zip (no v)
+        # type2 deliberately keeps `version: v1.0.0` as the only v-prefixed sample —
+        # it is this test's fixture. Do not "normalise" it to PEP 440, or the
+        # v-stripping behaviour stops being covered.
         r = pack_plugin_directory(fixture_plugin_dir)
         assert r.metadata_version == "v1.0.0"
         assert r.zip_filename == "astrbot_plugin_quiz-1.0.0.zip"
