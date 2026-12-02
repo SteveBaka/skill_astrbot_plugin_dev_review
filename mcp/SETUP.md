@@ -586,7 +586,7 @@ system-scope workaround is attempted (that scope is not grantable to API keys by
   new `install/git`, `conversations*`, `sessions*`; removed `files/tokens/{id}`.
   **v4.27.2 (2026-08-05):** pure maintenance/fix patch — live spec still 162 paths,
   no API/scope changes; no skill update needed.
-  **Skill validation refresh (2026-09-17, running core 4.27.4 then 4.28.1):**
+  **Skill validation refresh (2026-12-03, running core 4.30.1):**
   live spec **163** paths; on 4.28.1 `check_openapi_drift` reported **ETag 304 — no drift**
   vs the refreshed snapshot; runtime-used 21 endpoints unaffected. H1-B probe and
   plugin manage APIs (install/reload/log-level/chat_probe) re-verified on **4.28.1**.

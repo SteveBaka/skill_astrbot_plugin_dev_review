@@ -589,7 +589,7 @@ class _FileChecker(ast.NodeVisitor):
             args = [a.arg for a in node.args.args]
             extra = [a for a in args if a not in ("self", "event")]
             if "command" in decs and extra:
-                # H1-B: official typed params are legal (4.27.4 smoke).
+                # H1-B: official typed params are legal (4.30.x smoke).
                 # Constrain codegen: annotate structured params; free-text via message_str remainder.
                 ann_map = {}
                 for a in node.args.args:
@@ -632,8 +632,7 @@ class _FileChecker(ast.NodeVisitor):
                         "info",
                         node.lineno,
                         f"command handler `{node.name}` uses typed structured params {structured}",
-                        "H1-B: official-style typed params — allowed "
-                        "(AstrBot 4.27.4 / 4.28.1 smoke).",
+                        "H1-B: official-style typed params — allowed (AstrBot 4.30.x smoke).",
                     )
                 else:
                     self.out(

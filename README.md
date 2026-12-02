@@ -53,7 +53,7 @@ from astrbot.api import logger
 - **配置注入缺失**：`__init__` 必须声明 `config: AstrBotConfig` 参数
 - **依赖声明遗漏**：requirements.txt 交叉检查规则
 - **main.py 膨胀**：模块拆分指南（`references/modular-split.md`）
-- **命令参数策略（H1-B）**：官方 typed 参合法（4.27.4 实测）；结构化用注解参数（`a:int`），自由文本用 `event.message_str` **并自行剥掉指令前缀**；禁止无类型自由文本参数
+- **命令参数策略（H1-B）**：官方 typed 参合法（4.30.x 实测）；结构化用注解参数（`a:int`），自由文本用 `event.message_str` **并自行剥掉指令前缀**；禁止无类型自由文本参数
 - **ToolExecResult 兼容性**：Python 3.12 下直接返回 `str` 即可
 - **未使用 import / 死代码**：LLM 常生成不需要的 import 和未使用的变量
 - **StarTools 调用限制**：`get_data_dir()` 必须在 `Star` 子类中调用
@@ -504,7 +504,7 @@ python3 mcp/scripts/error_kb.py --store mcp/.error_kb.json propose \
 
 ## 版本要求
 
-- **AstrBot**：skill 生成契约与脚手架默认 **`astrbot_version: ">=4.30,<5"`**（契约已对照 `v4.30.0` 标签核验；生产 **4.27.4 / 4.28.1 / 4.29.0 / 4.30.0** 验证）。**4.30 起强制 Python ≥3.12**（`main.py` 在导入应用代码前即 `SystemExit`）。官方教学范围 `>=4.16,<5` 仅适用于**未使用** skill 新契约的极简插件。**4.29+ UI**：Agent Runner 配置在各 **profile**；日志/对话在 **Data & Logs**；子代理在 **配置 → AI → 能力**。逐版本差异见 `references/astrbot-4.30-upgrade-notes.md`。
+- **AstrBot**：skill 生成契约与脚手架默认 **`astrbot_version: ">=4.30,<5"`**（契约已对照 `v4.30.0` 标签核验；生产 **4.30.0 / 4.30.1 / 4.30.2** 验证；4.30 以下不在服务范围）。**4.30 起强制 Python ≥3.12**（`main.py` 在导入应用代码前即 `SystemExit`）。官方教学范围 `>=4.16,<5` 仅适用于**未使用** skill 新契约的极简插件。**4.29+ UI**：Agent Runner 配置在各 **profile**；日志/对话在 **Data & Logs**；子代理在 **配置 → AI → 能力**。逐版本差异见 `references/astrbot-4.30-upgrade-notes.md`。
 - Python：工具链 **≥3.10**；官方文档侧倾向 **3.12**（推荐）
 - OpenAPI：浏览 [Scalar](https://docs.astrbot.app/scalar.html)；机器可读 [openapi.json](https://docs.astrbot.app/openapi.json)。本地可用 `mcp/scripts/check_openapi_drift.py` 与快照 diff（**已验证 4.26.8 与当前 145 paths 无路径漂移**；`PUT .../log-level` 已在核心源码但**尚未**进入公开 openapi.json）
 

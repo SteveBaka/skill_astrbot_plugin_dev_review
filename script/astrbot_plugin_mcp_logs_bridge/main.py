@@ -32,8 +32,7 @@ _TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})")
 class MCPLogsBridge(Star):
     """在 AstrBot 进程内宿主一个 MCP SSE 服务器，同步暴露运行日志。
 
-    适配基线：AstrBot **>=4.30**（4.30.1 起为最低支持版本；生产验证 4.27.4 /
-    4.28.1 / 4.30.x）。公开 OpenAPI 仍无 API-key 可读的 `/logs/*`（需
+    适配基线：AstrBot **>=4.30**（生产验证 4.30.0 / 4.30.1 / 4.30.2）。公开 OpenAPI 仍无 API-key 可读的 `/logs/*`（需
     dashboard-only `system` scope；该 scope 不在 `ALL_OPEN_API_SCOPES` 内，
     API key 永远拿不到），故继续用进程内 LogBroker。Web 端点一律使用
     **public** `astrbot.api.web`（官方 plugin-pages 推荐；Quart 兼容层未使用）。
@@ -267,8 +266,7 @@ class MCPLogsBridge(Star):
                             "source": {
                                 "type": "string",
                                 "description": (
-                                    '"auto" (default, cache first) or '
-                                    '"file" (force log file)'
+                                    '"auto" (default, cache first) or "file" (force log file)'
                                 ),
                                 "default": "auto",
                             },

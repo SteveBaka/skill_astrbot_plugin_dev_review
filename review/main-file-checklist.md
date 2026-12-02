@@ -206,7 +206,7 @@ async def on_llm_req(self, event, req):
 - [ ] All `@filter`-decorated methods MUST include `event` parameter (except `on_astrbot_loaded`)
 - [ ] Handler methods MUST be `async def`
 - [ ] All `@filter.command` methods MUST have a docstring — AstrBot displays it in the WebUI as the command description
-- [ ] **Command arg policy (H1-B)** — official typed params are valid (4.27.4 smoke). Models must pick ONE style:
+- [ ] **Command arg policy (H1-B)** — official typed params are valid (4.30.x smoke). Models must pick ONE style:
   - Structured numeric/flags → annotated typed params (`a: int, b: int`)
   - Free-text remainder → no extra params; parse `event.message_str` **after stripping the command prefix** (message_str is full plaintext)
   - Untyped extras / free-text `str` extras → 🟡 FIX-02 (annotate or switch to message_str remainder)
@@ -225,7 +225,7 @@ async def weather(self, event: AstrMessageEvent):
     result = await fetch_weather(city)
     yield event.plain_result(result)
 
-# ✅ CORRECT — structured numeric (official; allowed on ≥4.27.4)
+# ✅ CORRECT — structured numeric (official; allowed on 4.30.x)
 @filter.command("add")
 async def add(self, event: AstrMessageEvent, a: int, b: int):
     """Add two integers."""
@@ -239,7 +239,7 @@ async def weather(self, event: AstrMessageEvent, city):
     yield event.plain_result(result)
 ```
 
-> **Why (runtime)**: On AstrBot **4.27.4**, annotated typed command params bind correctly; framework returns friendly errors for missing/type mismatches. Historical `got multiple values` is **not** reproduced for normal typed commands. `event.message_str` remains the **full message text** (including the command name) — free-text handlers must strip the command prefix before treating the remainder as user input. Policy detail: FIX-02 / SKILL Mandatory Command argument policy.
+> **Why (runtime)**: On AstrBot **4.30.x**, annotated typed command params bind correctly; framework returns friendly errors for missing/type mismatches. Historical `got multiple values` is **not** reproduced for normal typed commands. `event.message_str` remains the **full message text** (including the command name) — free-text handlers must strip the command prefix before treating the remainder as user input. Policy detail: FIX-02 / SKILL Mandatory Command argument policy.
 
 ```python
 # ✅ CORRECT

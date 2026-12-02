@@ -68,7 +68,7 @@ class MyPlugin(Star):
 
 **Problem**: Handler missing `async`, missing `event`, **or** command arguments use a style that violates the **H1-B command arg policy** (official typed params are legal; models must not invent mixed/untyped free-text bindings).
 
-**Runtime evidence (AstrBot production smoke on **4.27.4 and 4.28.1**, probe `astrbot_plugin_skill_probe` v0.2.0)**:
+**Runtime evidence (AstrBot production smoke on **4.30.x**, probe `astrbot_plugin_skill_probe` v0.2.0)**:
 - `@filter.command` + `a: int, b: int` → works (`add=3`) on **both** cores
 - `city: str = ""` → works when user supplies a token (`weather_city='Taipei'`); default applies when omitted
 - `command_group` + typed ints → works (`math_add=11`)
@@ -102,7 +102,7 @@ async def weather(self, event: AstrMessageEvent, city):
     result = await fetch_weather(city)
     yield event.plain_result(result)
 
-# ✅ FIX A — structured numeric: official typed params (allowed ≥4.27.4)
+# ✅ FIX A — structured numeric: official typed params (allowed on 4.30.x)
 @filter.command("add")
 async def add(self, event: AstrMessageEvent, a: int, b: int):
     """Add two integers."""

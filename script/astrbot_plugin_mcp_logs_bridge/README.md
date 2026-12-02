@@ -2,7 +2,7 @@
 
 在 AstrBot 进程内宿主一个 **MCP 服务器**（SSE 传输），通过 MCP 同步暴露 AstrBot 运行日志，供本开发 skill（`skill_astrbot_plugin_dev_review`）的 MCP 客户端或任意 MCP 客户端读取。
 
-**版本**：v0.1.7 · **最低支持版本**：AstrBot **4.30**（`astrbot_version: ">=4.30,<5"`；生产验证 4.27.4 / 4.28.1 / 4.30.x）
+**版本**：v0.1.7 · **最低支持版本**：AstrBot **4.30**（`astrbot_version: ">=4.30,<5"`；生产验证 4.30.0 / 4.30.1 / 4.30.2）
 
 ## 为什么需要它（4.30 仍成立）
 

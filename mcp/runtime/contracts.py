@@ -149,8 +149,8 @@ CONTRACT_PROVENANCE: dict[str, dict[str, str]] = {
     "FIX-02": {
         "source_type": "tag+smoke",
         "ref": "docs/en/dev/star/guides/listen-message-event.md + "
-        "AstrBot smoke astrbot_plugin_skill_probe v0.2.0 on **4.27.4 and 4.28.1**",
-        "note": "Typed command params are official; work on 4.27.4 **and 4.28.1**. "
+        "AstrBot smoke astrbot_plugin_skill_probe v0.2.0 on **4.30.x**",
+        "note": "Typed command params are official; verified on 4.30.x. "
         "H1-B constrains models to annotated structured params or message_str "
         "remainder — not a blanket ban on function parameters.",
     },
@@ -178,9 +178,7 @@ COMMAND_ARG_POLICY = {
         "remainder after stripping command prefix; untyped extras forbidden"
     ),
     "message_str_includes_command": True,
-    "runtime_smoke": (
-        "AstrBot 4.27.4 and **4.28.1**: typed binding OK; missing/type → framework error"
-    ),
+    "runtime_smoke": ("AstrBot 4.30.x: typed binding OK; missing/type → framework error"),
 }
 
 # OpenAPI optional features — degrade on older cores instead of hard-fail.

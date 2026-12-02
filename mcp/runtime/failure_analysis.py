@@ -68,7 +68,7 @@ _SIGNATURES: list[tuple[re.Pattern[str], str, str | None, str]] = [
         "Command handler parameter binding conflict (historical/edge). "
         "Apply H1-B: structured args → annotated typed params; free-text → "
         "event.message_str remainder after stripping the command prefix. "
-        "Do not ban all function parameters (4.27.4 typed binding works).",
+        "Do not ban all function parameters (4.30.x typed binding works).",
     ),
     (
         re.compile(r"ToolExecResult"),
