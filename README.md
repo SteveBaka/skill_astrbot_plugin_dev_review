@@ -56,14 +56,14 @@ from astrbot.api import logger
 - **命令参数策略（H1-B）**：官方 typed 参合法（4.30.x 实测）；结构化用注解参数（`a:int`），自由文本用 `event.message_str` **并自行剥掉指令前缀**；禁止无类型自由文本参数
 - **ToolExecResult 兼容性**：Python 3.12 下直接返回 `str` 即可
 - **未使用 import / 死代码**：LLM 常生成不需要的 import 和未使用的变量
-- **StarTools 调用限制**：`get_data_dir()` 必须在 `Star` 子类中调用
+- **StarTools 调用限制**：`get_data_dir()` 不传参时靠调用栈推断插件名，只有 `Star` 上下文里能用；显式传 `get_data_dir(plugin_name=...)` 则没有这个限制
 - **持久化路径合规（FIX-39）**：插件自有缓存/ID/状态必须落在 `data/plugin_data/<plugin_name>/`，禁止 `get_astrbot_data_path()` 根下裸文件（市场 LLM Guard 会拒审，真实案例：flowbot 适配器 wxid 缓存）
 - **命名空间冲突**：`services/`、`handlers/` 等通用包名在多插件环境下会冲突
-- **插件与工具开关分离**（≥4.26.x）：插件启用 ≠ 每个 LLM Tool 启用
-- **卸载清 KV**（≥4.26.2）：卸载后插件 KV 会被清理
-- **插件市场 / 发布**（≥4.26.8）：[AstrBot Cloud](https://cloud.astrbot.app) 为新市场；发布 ZIP **≤16MB**
-- **配置 dict 默认值**（≥4.26.8）：核心为字典配置字段补默认值映射
-- **按插件日志级别**（≥4.27.0）：Dashboard / `PUT .../plugins/{id}/log-level`（4.26.8 源码即有，4.27.0 进入公开 OpenAPI）
+- **插件与工具开关分离**：插件启用 ≠ 每个 LLM Tool 启用
+- **卸载清 KV**：卸载后插件 KV 会被清理
+- **插件市场 / 发布**：[AstrBot Cloud](https://cloud.astrbot.app) 为市场发布入口；发布 ZIP **≤16MB**
+- **配置 dict 默认值**：核心为字典配置字段补默认值映射
+- **按插件日志级别**：Dashboard / `PUT /api/v1/plugins/{plugin_id}/log-level`
 
 ---
 
@@ -138,7 +138,7 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
         "ASTRBOT_BASE_URL": "http://192.168.x.x:6185",
 
         // Dashboard API Key（默认请求头 X-API-Key；勿提交仓库）
-        // 推荐权限（≥4.27.0）：plugin + config + provider + chat
+        // 推荐权限：plugin + config + provider + chat
         // 说明：config 不再默认勾选；插件 config 端点属于 plugin scope（非 config）；
         // 仅 admin 操作需 config:edit_admin / chat:admin 子权限（本 MCP 默认不需要）
         "ASTRBOT_TOKEN": "your-api-key",
@@ -217,7 +217,7 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 - `args` 指向 **`mcp/run.py`**（不是 server.py）：首次被拉起时自动建 `.venv` + 装依赖，之后直跑 `server.py`；若容器系统 Python 已自带 `mcp` 依赖，则**连 venv 都省了**。
 - `ASTRBOT_BASE_URL` 填 `127.0.0.1:6185`（同实例自调，不走网络）。
 
-**API Key 权限（≥4.27.0，Dashboard → 设置 → API Key → scopes）**
+**API Key 权限（Dashboard → 设置 → API Key → scopes）**
 - **推荐勾选：`plugin` + `config` + `provider` + `chat`**
 - `plugin`：插件管理 + 插件 config 读写（`/plugins/{id}/config*` 属 plugin scope，不是 `config`）
 - `config`：配置档案（`config_profiles_brief` / `ensure_plugin_dev_skill`）
@@ -269,7 +269,7 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 | Docs | 文档检索、import 校验、审核清单 | `get_doc` / `validate_import` / … | 无需 AstrBot |
 | P0 | 连通探测、插件列表/失败/详情 | `runtime_info` / `list` / `failed` / `get` | BASE_URL + Token |
 | P1 | 读改配置、启停、重载 | `config_get/set` / `set_enabled` / `reload` | + MUTATIONS（写） |
-| P1+ | 按插件日志级别（v4.27.0） | `log_level_get`（只读）/ `log_level_set`（mutations） | plugin scope；`config` 不涉 |
+| P1+ | 按插件日志级别 | `log_level_get`（只读）/ `log_level_set`（mutations） | plugin scope；`config` 不涉 |
 | P2 | 本地 ZIP 安装、安全卸载 | `install_path` / `pack_preview` / `uninstall` | + MUTATIONS；卸载默认保留配置/数据 |
 | P2+ | **契约脚手架**：8 类型 + adapter 框架，error=0 不变量 | `scaffold_plugin` | 纯本地，无需 AstrBot |
 | P2+ | **AST 静态审查器**：FIX 规则代码化，发现项直链 auto-fix-guide | `review_path`（profile=plugin\|adapter） | 纯本地，无需 AstrBot |
@@ -335,7 +335,7 @@ AstrBot 的公开 OpenAPI **没有** API Key 可用的日志接口（`/logs/hist
 flowchart TD
     A[Step 0: 理解意图] --> B{确认插件名与作者}
     B -- 未确认 --> B
-    B -- 确认 --> C[确认 AstrBot 版本<br/>新版≥4.27.0 / 旧版按用户版本]
+    B -- 确认 --> C[确认 AstrBot 版本<br/>低于 4.30 则先提示升级]
     C --> D[Step 0.5: 读官方必读文档<br/>plugin-new + simple + listen-message-event<br/>+ import 表 §1 + FIX-00/02 + 一个类型示例]
     D --> E[Step 1: 选择插件类型<br/>可选多类型组合]
     E --> F[Step 1.5: 按类型读官方文档]
@@ -397,11 +397,11 @@ LLM 工具 + 钩子:   AI 调用工具 + 钩子注入上下文
 | 本地安装/更新 | 方案 A：ZIP → `install/upload` → enable → reload → failed；**优先重传**；`success≠源码已替换`（同 version 可能陈旧）→ 抬 version 或 `force_refresh=true`（卸载**保留**配置/数据后重装） |
 | 开发测试配置 | 专用档案 `plugin_dev_skill`（基于 default，用户自选 Provider，只开当前插件）；Dashboard WebChat 主测；MCP 自动对话默认关闭 |
 | 配置隐私 | 禁止擅自读取插件/AstrBot 配置；装后仅提示前往 Dashboard；用户点名参数才可查；`config_get(redact=false)` 仅编辑时用 |
-| 插件与工具开关分离 | ≥4.26.x 插件启用 ≠ 每个 LLM Tool 启用 |
-| 卸载与 KV | ≥4.26.2 卸载会清理插件 KV |
+| 插件与工具开关分离 | 插件启用 ≠ 每个 LLM Tool 启用 |
+| 卸载与 KV | 卸载会清理插件 KV |
 | 插件发布 | Cloud 市场 + ZIP ≤16MB；metadata 完整；打包排除与 MCP `zip_pack` 一致；**上架前清 FIX-39**（持久化路径），否则 LLM Guard 自动安全审查会拒 |
-| 配置 schema dict | ≥4.26.8 核心映射 dict 默认值；仍避免可变默认共享陷阱 |
-| 插件日志级别 | ≥4.27.0 可按插件设置 DEBUG/INFO/… 或跟随全局 |
+| 配置 schema dict | 核心映射 dict 默认值；仍避免可变默认共享陷阱 |
+| 插件日志级别 | 可按插件设置 DEBUG/INFO/… 或跟随全局 |
 | docstring | 所有 `@filter.command` 必须有 docstring |
 | 参数策略 H1-B | 结构化→注解 typed 参；自由文本→message_str 剥指令前缀；禁 untyped 自由文本参 |
 | command_group | 必须用函数模式 `def math(): pass`，不能用 class |
@@ -561,8 +561,8 @@ skill_astrbot_plugin_dev_review/
 │   └── plugin-i18n.md                    # 插件国际化
 │
 ├── webui/                                # WebUI
-│   ├── plugin-views.md                   # 可视化视图 views/ — AstrBot >=4.29（主）
-│   └── plugin-pages.md                   # 页面 pages/ — 4.25.3~4.28.x（含迁移表）
+│   ├── plugin-views.md                   # 可视化视图 views/ — 4.30+ 主文档
+│   └── plugin-pages.md                   # 遗留 pages/ → views 迁移卡
 │
 ├── references/                           # 参考文档
 │   ├── core-concepts.md                  # 核心 API 清单

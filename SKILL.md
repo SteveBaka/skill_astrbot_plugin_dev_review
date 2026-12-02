@@ -333,7 +333,7 @@ Pipeline steps A→B always use: `metadata-validation` → `main-file-checklist`
 ### API & Imports
 
 - During code generation, fixing, and review — always reference official AstrBot dev docs. Do NOT guess API signatures. Official docs are authoritative; when this skill conflicts, defer to official docs.
-- **Public API preference (next-core)**: when both public and core paths load, generate **official public surface** — e.g. `from astrbot.api.platform import register_platform_adapter`, `from astrbot.api.web import json_response, request`. Core/Quart paths remain valid for legacy; do not invent internal-only APIs. <!-- Source: plugin-platform-adapter.md + plugin-pages.md -->
+- **Public API preference**: when both public and core paths load, generate **official public surface** — e.g. `from astrbot.api.platform import register_platform_adapter`, `from astrbot.api.web import json_response, request`. Core/Quart paths remain valid for legacy; do not invent internal-only APIs. <!-- Source: plugin-platform-adapter.md + plugin-pages.md -->
 - `__init__` must accept `context: Context`. If using config, add `config: AstrBotConfig` and call `self.config = config` <!-- Source: guides/plugin-config.md -->
 - Logging must use `from astrbot.api import logger` <!-- Source: guides/simple.md -->
 - `filter` must be from `astrbot.api.event.filter` <!-- Source: guides/listen-message-event.md -->
@@ -396,7 +396,7 @@ Pipeline steps A→B always use: `metadata-validation` → `main-file-checklist`
   3. **Never** silently delete plugin config or persistent data; only set delete flags after **explicit** user approval.
   4. MCP tool defaults: `keep_config=true`, `keep_data=true`, `confirm_uninstall` required; deleting config/data needs extra `confirm_delete_*`.
   5. Prefer non-destructive test sandbox `astrbot_plugin_mimo_tts` only when user allows; do not uninstall production plugins during routine MCP tests.
-  6. Note: framework may still clear **plugin KV** on uninstall (≥4.26.2) even when file data is kept — tell the user if relevant.
+  6. Note: framework clears **plugin KV** on uninstall even when file data is kept — tell the user if relevant.
 - **Local install / update via Runtime MCP (Scheme A)** — preferred LAN workflow:
   1. Plugin root must contain `metadata.yaml` + `main.py`.
   2. `plugin_pack_preview(path)` optional dry-run (respects `.gitignore` + hard excludes).
@@ -441,10 +441,10 @@ Pipeline steps A→B always use: `metadata-validation` → `main-file-checklist`
 - `astrbot_version` field: PEP 440 format, no `v` prefix. **Skill scaffold default: `">=4.30,<5"`** (matches generated contracts). Official docs examples may show `">=4.16,<5"` — use that **only** for plugins that stay on the ancient public surface (Star + command + logger) and were verified on older cores. **4.30+ requires Python ≥3.12 at runtime.** Do not invent `v` prefixes. <!-- Source: plugin-new.md + skill contract floor -->
 - `skills/` directory: bundle Skill definitions with plugin; auto-registered by AstrBot <!-- Source: plugin-new.md -->
 - **Dashboard (AstrBot ≥4.28)**: WebUI redesigned — logs / traces / conversations / data under **Data & Logs**; **Agent Runner is no longer a standalone provider page** (settings live on each **profile**). Post-install hints still point at Plugins + WebChat profile `plugin_dev_skill`; when coaching users on 4.28 UI, use the new profile-centric layout. <!-- Source: v4.28.0 release #9820/#9821/#9846 -->
-- **Plugin enabled ≠ every LLM tool enabled** — WebUI can disable tools independently (≥4.26.0 / 4.26.2) <!-- Source: releases -->
-- Plugin uninstall clears plugin KV storage (≥4.26.2) — do not assume KV survives uninstall <!-- Source: releases -->
-- `_conf_schema.json` may include UTF-8 BOM (≥4.26.7); still prefer UTF-8 without BOM for editors <!-- Source: releases -->
-- Dict-type fields in `_conf_schema.json`: core maps defaults correctly (≥4.26.8 #9414) — still use explicit schema defaults; do not rely on accidental `{}` sharing <!-- Source: v4.26.8 -->
+- **Plugin enabled ≠ every LLM tool enabled** — WebUI can disable tools independently <!-- Source: releases -->
+- Plugin uninstall clears plugin KV storage — do not assume KV survives uninstall <!-- Source: releases -->
+- `_conf_schema.json` may include a UTF-8 BOM; still prefer UTF-8 without BOM for editors <!-- Source: releases -->
+- Dict-type fields in `_conf_schema.json`: core maps defaults correctly (#9414) — still use explicit schema defaults; do not rely on accidental `{}` sharing <!-- Source: v4.26.8 -->
 - Marketplace publish: use [AstrBot Cloud](https://cloud.astrbot.app/publish) (WebUI market syncs from Cloud); package **ZIP ≤ 16MB**; include clean tree (no `.git` / `__pycache__` / venv) — aligns with MCP `zip_pack` excludes. **Before upload**, clear FIX-39 (persistent data under `plugin_data/<plugin_name>/` only) — Cloud automated security review (**LLM Guard**) rejects data-root writes even when malicious/suspicious counts are 0. <!-- Source: plugin-publish.md / v4.26.8 + marketplace LLM Guard -->
 - Per-plugin log level: Dashboard + plugin API `PUT /api/v1/plugins/{plugin_id}/log-level` with body `{"level": "DEBUG"|"INFO"|...|null}` (null = follow global); `log_level` also appears on plugin config GET. <!-- Source: plugin log-level route in openapi.json + live 4.30.x verification -->
 - Prefer official recommended Python **3.12** for development; skill minimum remains 3.10 for tooling <!-- Source: docs 4.26.2 -->
