@@ -67,7 +67,7 @@ Do **not** tell the user the plugin is ready to run until Phase A is ✅ (0 CRIT
 | Accuracy | Logic matches requirements; APIs match official docs |
 | Security | No secrets; no injection; path safety; no unsafe eval/pickle; adapter no enable/id hijack |
 | Completeness | README, schema language, terminate cleanup, error handling, permissions |
-| Runtime awareness | Tool enable vs plugin enable; KV on uninstall; BOM schema OK ≥4.26.7 |
+| Runtime awareness | Tool enable vs plugin enable; KV on uninstall; BOM schema tolerated |
 
 **Output label**: `## Plugin Audit Report (Phase B — Full)`
 
@@ -110,8 +110,8 @@ Do **not** `git commit` / `git push` / force-push, or mass-rewrite working code,
 - `StarTools.get_data_dir()` from Star only
 - Persistent data under `data/plugin_data/<plugin_name>/` only — no data-root bare files (FIX-39 / LLM Guard)
 - Hooks: correct signatures; no yield
-- Tools: `add_llm_tools`; tool enable independent of plugin enable (≥4.26.x)
-- KV cleared on uninstall (≥4.26.2)
+- Tools: `add_llm_tools`; tool enable independent of plugin enable
+- KV cleared on uninstall
 
 ## Issue Severity
 

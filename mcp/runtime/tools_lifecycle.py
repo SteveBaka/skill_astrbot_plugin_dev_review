@@ -16,7 +16,7 @@ Uninstall safety (MANDATORY — do not weaken):
     5. confirm_uninstall must be true for ANY uninstall API call
        (even when keeping data) so agents cannot "drive-by" uninstall.
 
-  Framework note: AstrBot may still clear plugin KV on uninstall (≥4.26.2)
+  Framework note: AstrBot may clear plugin KV on uninstall
   regardless of delete_data — document this in tool output; that is platform
   behavior, not something this MCP should force by deleting files.
 
@@ -75,7 +75,7 @@ def uninstall_policy_help() -> dict[str, Any]:
             "delete_data": "inverted from keep_data",
         },
         "framework_kv_note": (
-            "Even when delete_data=false, AstrBot ≥4.26.2 may clear plugin KV "
+            "Even when delete_data=false, AstrBot may clear plugin KV "
             "on uninstall. File data under StarTools.get_data_dir() depends on "
             "delete_data and platform behavior."
         ),
@@ -215,7 +215,7 @@ def astrbot_plugin_failed_remove(
     """
     DELETE /api/v1/plugins/failed/{plugin_id} — remove a FAILED-plugin record.
 
-    This is the ONLY API that clears a stale failed entry (v4.27.0). Plugins that
+    This is the ONLY API that clears a stale failed entry. Plugins that
     exist only in the failed list block ALL normal mutations (install/enable/
     reload/uninstall return generic '插件操作失败') and cannot be removed via
     DELETE /plugins/{id} or force_refresh.

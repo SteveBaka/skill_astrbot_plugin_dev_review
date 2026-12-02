@@ -177,12 +177,12 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_manage").astrbot_plugin_reload(plugin_id=plugin_id, failed=failed)
 
-    # ── P1 per-plugin log level (v4.27.0 public API) ───────────
+    # ── P1 per-plugin log level ───────────
 
     @mcp.tool(name="plugin_log_level_get")
     def astrbot_plugin_log_level_get(plugin_id: str) -> str:
         """
-        [RUNTIME P1] Get per-plugin log level (read-only, v4.27.0).
+        [RUNTIME P1] Get per-plugin log level (read-only).
 
         Returns only {plugin_id, log_level}; log_level null = follow global.
         Does NOT dump the full config (may contain secrets). Needs `plugin` scope.
@@ -192,7 +192,7 @@ def register_runtime_tools(mcp: Any) -> None:
     @mcp.tool(name="plugin_log_level_set")
     def astrbot_plugin_log_level_set(plugin_id: str, level: str, confirm: bool = False) -> str:
         """
-        [RUNTIME P1] Set per-plugin log level via PUT .../log-level (v4.27.0).
+        [RUNTIME P1] Set per-plugin log level via PUT .../log-level.
 
         level: DEBUG | INFO | WARNING | ERROR | CRITICAL, or "" / "none" / "global"
         / "null" to follow the global level. Needs ASTRBOT_ALLOW_MUTATIONS=true.
@@ -411,7 +411,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         [RUNTIME P2] Remove a FAILED-plugin record (DELETE .../plugins/failed/{id}).
 
-        The ONLY API that clears a stale failed entry (v4.27.0). Plugins present
+        The ONLY API that clears a stale failed entry. Plugins present
         only in the failed list block all normal mutations (generic '插件操作失败')
         and can't be removed via uninstall or force_refresh — remove the failed
         record first, then re-install. Needs mutations + confirm. Config/data are
