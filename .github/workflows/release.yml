@@ -1,4 +1,4 @@
-name: release
+name: Skill Release
 
 on:
   push:
