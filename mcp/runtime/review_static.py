@@ -1022,6 +1022,60 @@ def check_metadata(meta_path: Path, report: ReviewReport) -> dict[str, str]:
                 f"plugin name `{name}` must be lowercase without spaces",
             )
         )
+    # ── market identity (plugin-market spec 2026-11-25 §5, §7.1) ──
+    # `plugin_id` is `${author}/${name}`. A slash in either half makes the id ambiguous and
+    # the market rejects the record; the pair is also the install/update key, so renaming
+    # either half later looks like a different plugin to every existing install.
+    for key in ("name", "author"):
+        val = fields.get(key, "")
+        if "/" in val:
+            report.add(
+                Finding(
+                    "META-05",
+                    "warning",
+                    rel,
+                    0,
+                    f"metadata `{key}` contains `/`: {val}",
+                    "Plugin identity is `author/name`; a slash makes the market id "
+                    "ambiguous and the record is rejected on publish.",
+                )
+            )
+
+    repo = fields.get("repo", "")
+    if repo and not re.match(
+        r"^https://github\.com/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+"
+        r"(?:\.git|/tree/[A-Za-z0-9_-]+)?$",
+        repo,
+    ):
+        report.add(
+            Finding(
+                "META-06",
+                "warning",
+                rel,
+                0,
+                f"`repo` is not a GitHub HTTPS repository URL: {repo}",
+                "Allowed forms: https://github.com/<owner>/<repo>, with optional `.git` "
+                "or `/tree/<branch>`. SSH, plain HTTP, non-GitHub and file/release links "
+                "are rejected when publishing to the market.",
+            )
+        )
+
+    # Deprecated since the market spec: the WebUI reads only `support_platforms`, so these
+    # spellings parse fine and then silently display nothing.
+    for legacy in ("support_platform", "platform"):
+        if re.search(rf"(?m)^{legacy}\s*:", text):
+            report.add(
+                Finding(
+                    "META-07",
+                    "warning",
+                    rel,
+                    0,
+                    f"legacy field `{legacy}` is ignored — use `support_platforms`",
+                    "`support_platform` and `platform` are deprecated; only "
+                    "`support_platforms` is read, so the declaration disappears silently.",
+                )
+            )
+
     av = fields.get("astrbot_version", "")
     # strip comparators to inspect the version literal itself (>=v4.16 → v4.16)
     av_literal = re.sub(r"^[<>=!~\s,]+", "", av)

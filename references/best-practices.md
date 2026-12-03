@@ -195,10 +195,22 @@ When using Runtime `plugin_install_path` (or WebUI local upload):
 
 ### Publishing (AstrBot Cloud market)
 
+**Three fields are the plugin's identity.** `author`, `name` and `version` in `metadata.yaml`
+must equal the market record exactly. `plugin_id` is `author/name`; neither half may contain
+`/`, and renaming either half later looks like a different plugin to every existing install.
+
+**Bump `version` or nobody sees the update.** Update checks compare the installed
+`metadata.version` against the market record's `version`. Pushing new code with an unchanged
+version ships a release that the update flow can never notice.
+
 1. Push to your GitHub plugin repo.
 2. Publish via [AstrBot Cloud](https://cloud.astrbot.app/publish) (WebUI marketplace data syncs from Cloud).
 3. Keep release ZIP **≤ 16MB**; strip `.git`, `__pycache__`, venv, IDE dirs (same hygiene as MCP `zip_pack`).
-4. Authority: [Plugin publish guide](https://docs.astrbot.app/dev/star/plugin-publish.html) (zh) / EN twin under `/en/dev/star/`.
+4. **Give users a direct install link** (AstrBot 4.30.0+):
+   `https://<your-astrbot>/#/extension/plugins?market_plugin_id=<owner>%2F<name>`
+   — add `&registry_url=<encoded market json>` only for a non-default source. Values must be
+   URL-encoded, and the link must not be combined with the repository `install_url` parameter.
+5. Authority: [Plugin publish guide](https://docs.astrbot.app/dev/star/plugin-publish.html) (zh) / EN twin under `/en/dev/star/`.
 
 **Checklist**:
 - [ ] Code changes are in the directory AstrBot loads from

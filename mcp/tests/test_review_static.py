@@ -344,6 +344,68 @@ class TestFIX39DataRootResolution:
 # ── metadata / requirements ────────────────────────────────────
 
 
+class TestMarketIdentityRules:
+    """META-05/06/07: fields the plugin market validates but the loader does not."""
+
+    _BASE = "name: astrbot_plugin_x\ndesc: d\nversion: '1.0.0'\nauthor: me\n"
+
+    @classmethod
+    def _rules(cls, tmp_path, extra: str) -> set[str]:
+        root = _write_plugin(tmp_path, "x = 1\n", meta=cls._BASE + extra)
+        report = review_plugin_directory(root)
+        return {f.rule for f in report.findings if f.rule.startswith("META-0")}
+
+    def test_clean_identity_and_repo(self, tmp_path):
+        found = self._rules(tmp_path, "repo: https://github.com/me/astrbot_plugin_x\n")
+        assert "META-05" not in found
+        assert "META-06" not in found
+
+    def test_slash_in_author_is_flagged(self, tmp_path):
+        root = _write_plugin(
+            tmp_path,
+            "x = 1\n",
+            meta=self._BASE.replace("author: me", "author: me/other"),
+        )
+        report = review_plugin_directory(root)
+        assert "META-05" in {f.rule for f in report.findings}
+
+    def test_slash_in_name_is_flagged(self, tmp_path):
+        root = _write_plugin(
+            tmp_path,
+            "x = 1\n",
+            meta=self._BASE.replace("name: astrbot_plugin_x", "name: astrbot_plugin_x/sub"),
+        )
+        report = review_plugin_directory(root)
+        assert "META-05" in {f.rule for f in report.findings}
+
+    def test_non_github_repo_forms_are_flagged(self, tmp_path):
+        for repo in (
+            "git@github.com:me/x.git",
+            "https://gitlab.com/me/x",
+            "https://github.com/me/x/releases/tag/v1",
+            "http://github.com/me/x",
+        ):
+            found = self._rules(tmp_path, f"repo: {repo}\n")
+            assert "META-06" in found, repo
+
+    def test_allowed_repo_forms_pass(self, tmp_path):
+        for repo in (
+            "https://github.com/me/x",
+            "https://github.com/me/x.git",
+            "https://github.com/me/x/tree/main",
+        ):
+            found = self._rules(tmp_path, f"repo: {repo}\n")
+            assert "META-06" not in found, repo
+
+    def test_deprecated_platform_keys_are_flagged(self, tmp_path):
+        for key in ("support_platform", "platform"):
+            found = self._rules(tmp_path, f"{key}:\n  - telegram\n")
+            assert "META-07" in found, key
+
+    def test_support_platforms_is_clean(self, tmp_path):
+        assert "META-07" not in self._rules(tmp_path, "support_platforms:\n  - telegram\n")
+
+
 class TestMetadataRules:
     def test_missing_fields(self, tmp_path):
         root = _write_plugin(tmp_path, "x = 1\n", meta="name: astrbot_plugin_x\n")

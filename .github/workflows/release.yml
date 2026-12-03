@@ -1,42 +1,54 @@
 name: Skill Release
 
-# Release flow (one click):
-#   Actions → Skill Release → Run workflow → type the new version (e.g. 2.1.0)
-#   → the workflow bumps `SKILL.md` metadata.version, commits to the branch it ran
-#   from, creates `v<version>`, and publishes a GitHub release titled
-#   "<version> for AstrBot <verified core>".
+# Release model: the tagged commit IS the release. This workflow never edits a file,
+# never commits, and never moves an existing tag — it verifies and publishes.
 #
-# Package names stay ASCII (`skill_astrbot_plugin_dev_review-v2.1.0.zip`) so they survive
-# ordinary download tooling; the human-readable title is left free for the core line.
-# The tag itself never carries the AstrBot version: one skill version may be verified
-# against several cores, and a tag that embeds one of them can never be retried.
+# Two ways in, same result:
+#   1. tag push (primary):  git tag v2.0.0 && git push origin v2.0.0
+#   2. workflow_dispatch (shortcut): tags the current HEAD of the selected branch
+#
+# The version and the AstrBot label live in the repo at the tagged commit:
+#   SKILL.md metadata.version        -> the version
+#   contracts.RELEASE_ASTRBOT_CORE   -> the core label in the title
+# Both are bumped in a normal PR. Optional dispatch inputs only let you re-check what you
+# typed; if one disagrees with the file, the run fails instead of silently preferring one.
+#
+# Why not release on merge: a version number is a judgement (patch vs breaking), not a
+# side effect of landing a commit. Tagging keeps the asset, the tag and the metadata at
+# exactly the same tree, so they cannot disagree.
 
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Skill version to publish (PEP 440, e.g. 2.1.0)"
-        required: true
-        type: string
-      astrbot_core:
-        description: "AstrBot core line for the release title / notes (blank = from contracts)"
-        required: false
-        type: string
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Expected version (e.g. 2.0.0). Blank = read SKILL.md; a mismatch fails."
+        required: false
+        type: string
+      astrbot_core:
+        description: "Expected AstrBot label. Blank = read contracts; a mismatch fails."
+        required: false
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  # Serialise every release run. A dispatch creates a tag, which fires a second run;
+  # without a shared group the two could race over the same release.
+  group: release
   cancel-in-progress: false
 
 jobs:
   verify:
-    name: Verify before publishing
+    name: Verify the tagged tree
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      core: ${{ steps.meta.outputs.core }}
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,38 +60,96 @@ jobs:
           cache: pip
 
       - name: Install MCP + test dependencies
-        run: pip install -r mcp/requirements.txt
+        run: pip install -r mcp/requirements.txt pyyaml
+
+      - name: Resolve version, core label and tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CORE: ${{ inputs.astrbot_core }}
+        run: |
+          set -euo pipefail
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, re, sys, yaml, pathlib
+
+          text = pathlib.Path("SKILL.md").read_text(encoding="utf-8")
+          end = text.index("\n---", 3)
+          meta = yaml.safe_load(text[3:end]).get("metadata", {})
+          file_version = str(meta.get("version") or "").strip()
+          if not file_version:
+              sys.exit("SKILL.md metadata.version is empty")
+
+          src = pathlib.Path("mcp/runtime/contracts.py").read_text(encoding="utf-8")
+          m = re.search(r'RELEASE_ASTRBOT_CORE\s*=\s*"([^"]+)"', src)
+          if not m:
+              sys.exit("contracts.RELEASE_ASTRBOT_CORE is missing")
+          file_core = m.group(1)
+
+          # Dispatch inputs are assertions, not overrides: disagreeing with the tree means
+          # one of the two is stale, and guessing which would publish the wrong thing.
+          want_version = os.environ.get("INPUT_VERSION", "").strip().lstrip("v")
+          if want_version and want_version != file_version:
+              sys.exit(
+                  f"input version {want_version} != SKILL.md metadata.version {file_version}"
+              )
+          want_core = os.environ.get("INPUT_CORE", "").strip()
+          if want_core and want_core != file_core:
+              sys.exit(f"input core {want_core} != contracts.RELEASE_ASTRBOT_CORE {file_core}")
+
+          tag = f"v{file_version}"
+          if os.environ.get("EVENT_NAME") == "push":
+              pushed = os.environ["REF_NAME"]
+              if pushed != tag:
+                  sys.exit(
+                      f"tag {pushed} does not match SKILL.md metadata.version "
+                      f"({file_version} -> {tag}); bump the version first, then tag"
+                  )
+
+          print(f"version={file_version}")
+          print(f"core={file_core}")
+          print(f"tag={tag}")
+          PY
 
       - name: Unit tests
         working-directory: mcp
         run: python -m pytest tests -q
 
-      - name: SKILL.md frontmatter parses
+      - name: Create the tag (dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          python - <<'PY'
-          import yaml
-          text = open("SKILL.md", encoding="utf-8").read()
-          assert text.startswith("---"), "SKILL.md must start with YAML frontmatter"
-          end = text.index("\n---", 3)
-          fm = yaml.safe_load(text[3:end])
-          assert fm.get("name") == "skill_astrbot_plugin_dev_review", fm.get("name")
-          assert fm.get("metadata", {}).get("version"), "metadata.version is required"
-          print("frontmatter ok:", fm["name"], fm["metadata"]["version"])
-          PY
+          set -euo pipefail
+          # Tagging here, then letting the tag-push run publish, keeps ONE publish path:
+          # the artifact always comes from a real tag push, never from a dispatch branch.
+          # A tag that already exists means this version shipped — refuse to move it.
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::tag ${TAG} already exists — bump metadata.version instead of re-tagging"
+            exit 1
+          fi
+          git tag "${TAG}"
+          git push origin "refs/tags/${TAG}"
+          echo "created ${TAG}; the tag push triggers the publishing run"
 
       - name: Docs index resolves and covers every reference file
         run: |
           python - <<'PY'
-          import json, pathlib, sys
+          import json, pathlib, subprocess, sys
           index = json.loads(pathlib.Path("mcp/docs_index.json").read_text(encoding="utf-8"))
-          dangling = []
+          tracked = set(
+              subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True)
+              .stdout.split()
+          )
+          bad = []
           for category, entries in index.items():
               for doc_id in entries:
                   rel = f"{doc_id}.md" if category == "__root__" else f"{category}/{doc_id}.md"
-                  if not pathlib.Path(rel).is_file():
-                      dangling.append(rel)
-          if dangling:
-              sys.exit(f"docs_index points at missing files: {sorted(dangling)}")
+                  if not pathlib.Path(rel).is_file() or rel not in tracked:
+                      bad.append(rel)
+          if bad:
+              sys.exit(f"docs_index points at missing or untracked files: {sorted(bad)}")
           listed = set(index.get("references", {}))
           on_disk = {p.stem for p in pathlib.Path("references").glob("*.md")}
           missing = sorted(on_disk - listed)
@@ -91,33 +161,11 @@ jobs:
   package:
     name: Build skill package
     needs: verify
+    # A dispatch run stops after creating the tag; its tag-push run does the publish.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    outputs:
-      skill_version: ${{ steps.meta.outputs.skill_version }}
-      core_line: ${{ steps.meta.outputs.core_line }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Resolve version + core line
-        id: meta
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_CORE: ${{ inputs.astrbot_core }}
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            SKILL_VERSION="${INPUT_VERSION#v}"
-          else
-            SKILL_VERSION="${GITHUB_REF_NAME#v}"
-          fi
-          if [ -n "${INPUT_CORE:-}" ]; then
-            CORE="${INPUT_CORE}"
-          else
-            CORE=$(python -c 'import re,pathlib; src=pathlib.Path("mcp/runtime/contracts.py").read_text(encoding="utf-8"); m=re.search(r"SKILL_VALIDATED_CORES\s*=\s*\(([^)]*)\)", src); print(m.group(1).split(",")[-1].strip().strip("\"").strip() if m else "unknown")')
-          fi
-          echo "skill_version=${SKILL_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "core_line=${CORE}" >> "$GITHUB_OUTPUT"
-          echo "resolved: ${SKILL_VERSION} for AstrBot ${CORE}"
 
       - name: Assemble package tree
         run: |
@@ -147,14 +195,13 @@ jobs:
 
       - name: Archive
         env:
-          SKILL_VERSION: ${{ steps.meta.outputs.skill_version }}
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
           cd dist
-          NAME="skill_astrbot_plugin_dev_review-v${SKILL_VERSION}.zip"
+          NAME="skill_astrbot_plugin_dev_review-v${VERSION}.zip"
           zip -r -q "$NAME" skill_astrbot_plugin_dev_review
           ls -lh "$NAME"
-          echo "ASSET_NAME=$NAME" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -164,7 +211,8 @@ jobs:
 
   publish:
     name: Publish GitHub release
-    needs: package
+    needs: [verify, package]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -176,85 +224,56 @@ jobs:
           name: skill-package
           path: dist
 
-      - name: Bump metadata.version and tag the commit
-        env:
-          SKILL_VERSION: ${{ needs.package.outputs.skill_version }}
-          CORE_LINE: ${{ needs.package.outputs.core_line }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import os, pathlib, re
-          version = os.environ["SKILL_VERSION"]
-          path = pathlib.Path("SKILL.md")
-          text = path.read_text(encoding="utf-8")
-          new, n = re.subn(
-              r'(?m)^(  version:\s*")[^"]*(")$',
-              lambda m: f'{m.group(1)}{version}{m.group(2)}',
-              text,
-              count=1,
-          )
-          if n != 1:
-              raise SystemExit("could not locate `  version: \"...\"` in SKILL.md metadata")
-          with path.open("w", encoding="utf-8", newline="\n") as fh:
-              fh.write(new)
-          PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add SKILL.md
-          if git diff --cached --quiet; then
-            echo "metadata.version already ${SKILL_VERSION}"
-          else
-            git commit -m "chore(release): skill ${SKILL_VERSION} for AstrBot ${CORE_LINE}"
-          fi
-          git tag -f "v${SKILL_VERSION}"
-          git push origin "refs/tags/v${SKILL_VERSION}" --force
-          echo "BRANCH=$(git rev-parse --abbrev-ref HEAD)" >> "$GITHUB_ENV"
-
       - name: Collect notes from the previous tag
         env:
-          SKILL_VERSION: ${{ needs.package.outputs.skill_version }}
-          CORE_LINE: ${{ needs.package.outputs.core_line }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          CORE: ${{ needs.verify.outputs.core }}
         run: |
           set -euo pipefail
-          TAG="v${SKILL_VERSION}"
           PREV=$(git tag --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
           {
-            echo "**Skill ${SKILL_VERSION} — for AstrBot ${CORE_LINE}**"
+            echo "**Skill ${VERSION} — for AstrBot ${CORE}**"
             echo
             echo "| | |"
             echo "|---|---|"
-            echo "| Skill version | \`${SKILL_VERSION}\` |"
-            echo "| AstrBot core | \`${CORE_LINE}\` (4.30+ only) |"
+            echo "| Skill version | \`${VERSION}\` |"
+            echo "| AstrBot core | \`${CORE}\` (4.30+ only) |"
             echo "| Python runtime | \`>=3.12\` (enforced by AstrBot 4.30+) |"
+            echo "| Tag | \`${TAG}\` @ \`${GITHUB_SHA:0:7}\` |"
             echo
             echo "### Changes"
             echo
             if [ -n "${PREV:-}" ]; then
               echo "Since \`${PREV}\`:"
               echo
-              git log --no-merges --pretty='- %s' "${PREV}..HEAD"
+              git log --no-merges --pretty='- %s' "${PREV}..${TAG}"
             else
-              git log --no-merges --pretty='- %s' -n 40
+              echo "First release. Recent commits:"
+              echo
+              git log --no-merges --pretty='- %s' -n 40 "${TAG}"
             fi
             echo
-            echo "### Package"
+            echo "### Install"
             echo
-            echo "\`skill_astrbot_plugin_dev_review-v${SKILL_VERSION}.zip\` — extract and verify \`SKILL.md\`"
-            echo "frontmatter and \`mcp/docs_index.json\` are in sync."
+            echo "Download \`skill_astrbot_plugin_dev_review-v${VERSION}.zip\`, extract it as"
+            echo "\`data/skills/skill_astrbot_plugin_dev_review/\`, then restart AstrBot so the"
+            echo "skill is re-registered. The archive's \`SKILL.md\` declares \`${VERSION}\`."
           } > notes.md
           cat notes.md
 
       - name: Create or update release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SKILL_VERSION: ${{ needs.package.outputs.skill_version }}
-          CORE_LINE: ${{ needs.package.outputs.core_line }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          CORE: ${{ needs.verify.outputs.core }}
         run: |
           set -euo pipefail
-          TAG="v${SKILL_VERSION}"
-          TITLE="${SKILL_VERSION} for AstrBot ${CORE_LINE}"
+          TITLE="${VERSION} for AstrBot ${CORE}"
           ASSET=$(ls dist/skill_astrbot_plugin_dev_review-v*.zip | head -n1)
           if gh release view "$TAG" >/dev/null 2>&1; then
+            # Re-running on an existing release must be idempotent, never destructive.
             gh release upload "$TAG" "$ASSET" --clobber
             gh release edit "$TAG" --title "$TITLE" --notes-file notes.md
           else

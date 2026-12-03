@@ -4,6 +4,9 @@ This directory is a **complete skill system** for AstrBot plugin development wit
 
 ## How to Use
 
+0. If `MAINTENANCE.local.md` exists in the repo root (gitignored, local only), read it
+   first — it pins the AstrBot version this working copy currently targets and the
+   release anchors. It never ships, so nothing it says is a public commitment.
 1. Read `SKILL.md` — Mandatory Rules, Workflow, Token Efficiency Guide, File Map
 2. Follow the workflow steps in order
 3. **Gates (do not skip)**:

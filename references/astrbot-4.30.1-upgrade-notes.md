@@ -46,6 +46,27 @@ What the skill does about it:
 > A plugin declaring the official teaching range `">=4.16,<5"` still installs — the floor
 > is a *minimum*, not an exact match. Only ranges that exclude the running core fail.
 
+### 2.1 Two gates, not one — do not conflate them
+
+Verified against `master` on 2026-12-03:
+
+| Gate | Where | Can it be skipped? |
+|---|---|---|
+| **Public install API** (OpenAPI `/plugins/install/*`, WebUI) | `dashboard/schemas.py` + `plugin_service.py` | **No.** The request field is `deprecated=True`: *"installation always checks AstrBot version requirements."* Market install has no such field at all and raises `PluginVersionUnsupportedError` |
+| **Core install functions** | `star_manager.install_plugin_from_file(ignore_version_check=...)` | **Yes, internally.** The parameter still exists and skips the check; the public API never sets it to `True` |
+| **Load** | `star_manager.load_plugin(ignore_version_check=...)` | **Yes, internally.** Same parameter, one layer later |
+
+`plugin-new.md` still claims the WebUI offers *"Ignore Warning and Install"*. That sentence does
+not match the public install path on `master` — the flag survives only inside core. Treat it as
+stale documentation, and satisfy the range in `metadata.yaml` rather than hunting for a bypass.
+
+One real caveat: the GitHub **archive/repo** install path only validates when it can read the
+metadata first (`plugin_service.py`, `transport == "archive"`); if the fetch fails it installs
+and lets the **load** gate decide. Either way an excluded range ends in a blocked plugin.
+
+For authors this is simple: **never write a range that excludes the core you target.** The
+skill floor `">=4.30,<5"` already satisfies every 4.30.x release.
+
 ## 3. JWT / dashboard login — deliberately not used
 
 A dashboard session JWT carries `scopes = ["*"]`, which is the only way to reach the

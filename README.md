@@ -457,6 +457,28 @@ LLM 工具 + 钩子:   AI 调用工具 + 钩子注入上下文
 
 ## 维护（开发者）
 
+### 发版
+
+**版本号是决定，不是合并的副产物。** 版本与核心标签都写在仓库里，跟着 PR 一起走：
+
+| 文件 | 字段 | 例 |
+|---|---|---|
+| `SKILL.md` | `metadata.version` | `"2.0.0"` |
+| `mcp/runtime/contracts.py` | `RELEASE_ASTRBOT_CORE` | `"4.30.1"` |
+
+发版有两种方式，**都只做校验与发布，不改任何文件**：
+
+```bash
+# 主路径：打 tag（tag 必须等于 metadata.version，否则 release 直接失败）
+git tag v2.0.0 && git push origin v2.0.0
+```
+
+或 **Actions → Skill Release → Run workflow**：它会先校验版本，再给当前分支 HEAD 打 tag；
+真正发布由随后的 tag push 触发——**只有一条发布路径**，两条入口产出的包完全一致。
+
+产物为 `skill_astrbot_plugin_dev_review-v2.0.0.zip`，release 标题 `<版本> for AstrBot <核心>`。
+tag 与打包来自同一个 commit，因此**包内版本、tag、标题三者不可能不一致**；已存在的 tag 不会被移动。
+
 ### 单元测试
 
 ```bash

@@ -20,11 +20,38 @@
 
 | Field | Rule |
 |-------|------|
-| `name` | Non-empty; **must** match `^astrbot_plugin_[a-z0-9_]+$` and equal the plugin folder name |
+| `name` | Non-empty; **must** match `^astrbot_plugin_[a-z0-9_]+$` and equal the plugin folder name. **Must not contain `/`** |
 | `desc` or `description` | Non-empty, **cannot have both** |
-| `version` | Non-empty, e.g. `v1.0.0` |
-| `author` | Non-empty; equals user-confirmed author |
-| `repo` | **Local/first scaffold**: empty string is valid. **Marketplace publish**: must be a valid GitHub URL |
+| `version` | Non-empty plain semver, e.g. `1.0.0`. **Must equal the market record's `version`** — see §2.1 |
+| `author` | Non-empty; equals user-confirmed author. **Must not contain `/`** |
+| `repo` | **Local/first scaffold**: empty string is valid. **Marketplace publish**: one of the three GitHub forms below — see §2.2 |
+
+### 2.1 Plugin identity — `author/name` is the key
+
+The market defines `plugin_id` as **`metadata.author + "/" + metadata.name`**, globally unique
+across the ecosystem (`$meta` is not an identity field). Three consequences for authors:
+
+- **Neither half may contain `/`** — the id becomes ambiguous and the record is rejected on publish (META-05).
+- **The pair is permanent.** Market install/update resolves a record by `plugin_id`, so renaming
+  either half makes every existing install look like a different plugin. Rename only by publishing
+  a new plugin.
+- **`version` must match the market record exactly.** The market record's `version` is checked
+  against `metadata.yaml.version` at install time (rule 25), and update checks compare the
+  installed metadata version with the record version. **Shipping new code without bumping
+  `metadata.version` means users never see the update** — same failure mode as a stale local
+  reinstall, one layer further out.
+
+### 2.2 `repo` — exactly three accepted forms
+
+```
+https://github.com/<owner>/<repo>
+https://github.com/<owner>/<repo>.git
+https://github.com/<owner>/<repo>/tree/<branch>
+```
+
+`<owner>`, `<repo>` and `<branch>` match `[A-Za-z0-9_-]+`. Everything else is rejected when
+publishing (META-06): **SSH** (`git@github.com:...`), plain **HTTP**, non-GitHub hosts, GitHub
+Enterprise, and GitHub **file / release / PR / issue / subdirectory** URLs.
 
 **Optional fields**: `display_name`, `short_desc`, `astrbot_version`, `support_platforms`, `tags`, `social_link`, `views`, `category`, `links`, `contributors`
 
@@ -38,7 +65,7 @@
 |-------|------|-------------|
 | `short_desc` | string | One-line summary for marketplace cards; falls back to `desc` if omitted |
 | `astrbot_version` | string | PEP 440 format, no `v` prefix. **Skill scaffold default `">=4.30,<5"`** (`SCAFFOLD_ASTRBOT_VERSION`). Official docs examples may show `">=4.16,<5"` — use only if the plugin avoids 4.30+ contracts. **Hard load gate**: unsatisfied range blocks loading. **4.30+ also requires Python ≥3.12 at runtime** (`main.py` exits before importing app code) |
-| `support_platforms` | list[str] | Platform keys: `aiocqhttp`, `telegram`, `discord`, `wecom`, `lark`, `dingtalk`, `slack`, `kook`, `misskey`, `line`, etc. |
+| `support_platforms` | list[str] | Must be keys of `ADAPTER_NAME_2_TYPE`: `aiocqhttp`, `qq_official`, `qq_official_webhook`, `telegram`, `wecom`, `wecom_ai_bot`, `lark`, `dingtalk`, `discord`, `slack`, `kook`, `vocechat`, `weixin_official_account`, `weixin_oc`, `satori`, `misskey`, `line`, `matrix`, `mattermost`. **Deprecated spellings `support_platform` / `platform` are ignored** — the WebUI reads only the plural, so the declaration silently shows nothing (META-07) |
 | `views` | list[object] | **4.30+**. Declares Views with `name` / `target` / `title` / `description` / `version` / `actions`. Validated by `ViewSpec` with `extra="forbid"` — an unknown key is a hard error. See `webui/plugin-views.md` §2 |
 | `category` | string | **4.30+**. One marketplace category id: `utility`, `ai_context`, `entertainment`, `game`, `media`, `productivity`, `integration`, `platform_adapter`, `provider_adapter`, `other`. Consumed by the marketplace/WebUI, **not** stored on `StarMetadata` |
 | `links` | object | **4.30+**. `dict[str, str | dict]` for homepage / issues / funding links shown on the detail page and marketplace |
