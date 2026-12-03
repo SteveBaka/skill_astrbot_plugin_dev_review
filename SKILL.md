@@ -18,7 +18,7 @@ metadata:
   short-description: AstrBot plugin dev + auto review
   version: "2.0"
   compatibility: 'astrbot — **skill-generated plugins: `>=4.30,<5`** (contracts verified against the `v4.30.0` tag; smoke-tested on production **4.30.0 / 4.30.1 / 4.30.2**: H1-B, public `astrbot.api.web` + `astrbot.api.agents`). Official **teaching** examples may still show `>=4.16,<5` (ecosystem floor). **4.30 hard-requires Python ≥3.12** — `main.py` exits before importing app code, so a `>=4.30` floor implies a 3.12+ runtime; say so in install notes. **Views caveat**: a template that ships `views/` **without** a `pages/` fallback must declare `">=4.30,<5"` — otherwise it silently has no UI on an older core. `webui/plugin-views.md` is the only build guide; `webui/plugin-pages.md` is a migration card for converting 4.28-era `pages/` code. Per-version delta in `references/astrbot-4.30-upgrade-notes.md`; 4.30.1 delta (hard install-time version gate, `InstalledPlugin` response) in `references/astrbot-4.30.1-upgrade-notes.md`.'
-  license: MIT
+  license: AGPL-3.0
 ---
 
 # skill_astrbot_plugin_dev_review
