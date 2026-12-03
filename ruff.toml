@@ -1,6 +1,8 @@
 # Skill-wide ruff (official plugin principle: format with ruff before submit)
-# Primary runtime quality gate: mcp/ (contracts, review, scaffold, MCP server).
-# Example plugins (plugin-types/, script/) keep official crash-safety patterns.
+# Scope of the FORMAT gate: mcp/ only. Markdown embeds are teaching examples —
+# `ruff format` would rewrite the prose, so it is never pointed at *.md.
+# Lint (`ruff check`) runs over the whole tree, including the example plugins.
+# Example plugins keep official crash-safety patterns, hence per-file ignores.
 
 line-length = 100
 target-version = "py310"

@@ -12,7 +12,7 @@ Every AstrBot import path must be **exact**. LLMs frequently hallucinate plausib
 
 | Symbol | Correct Import | Common WRONG Import |
 |--------|---------------|---------------------|
-| `AstrAgentContext` | `from astrbot.core.astr_agent_context import AstrAgentContext` | — |
+| `AstrAgentContext` | `from astrbot.api.agents import AstrAgentContext` (**4.30+**); private path still works | — |
 | `AstrBotConfig` | `from astrbot.api import AstrBotConfig` | — |
 | `AstrBotMessage` | `from astrbot.api.platform import AstrBotMessage` | — |
 | `AstrMessageEvent` | `from astrbot.api.event import AstrMessageEvent` | `from astrbot.api import AstrMessageEvent` |
@@ -20,9 +20,9 @@ Every AstrBot import path must be **exact**. LLMs frequently hallucinate plausib
 | `BaseAgentRunHooks` | `from astrbot.core.agent.hooks import BaseAgentRunHooks` | — |
 | `Comp` | `import astrbot.api.message_components as Comp` | `from astrbot.api.message_components import Comp` / `from astrbot.api import Comp` |
 | `Context` | `from astrbot.api.star import Context` | `from astrbot.api import Context` |
-| `ContextWrapper` | `from astrbot.core.agent.run_context import ContextWrapper` | — |
+| `ContextWrapper` | `from astrbot.api.agents import ContextWrapper` (**4.30+**); private path still works | — |
 | `filter` | `from astrbot.api.event import filter` | `from astrbot.api import filter` |
-| `FunctionTool` | `from astrbot.core.agent.tool import FunctionTool` | `from astrbot.api import FunctionTool` |
+| `FunctionTool` | `from astrbot.api import FunctionTool` (**4.30+**, official) — `from astrbot.core.agent.tool import FunctionTool` still works | — (the private path is no longer "wrong", just not preferred) |
 | `html_renderer` | `from astrbot.api import html_renderer` | — |
 | `Image` | `from astrbot.api.message_components import Image` | `from astrbot.api import Image` |
 | `LLMResponse` | `from astrbot.api.provider import LLMResponse` | `from astrbot.api import LLMResponse` |
@@ -44,12 +44,15 @@ Every AstrBot import path must be **exact**. LLMs frequently hallucinate plausib
 | `file_response` | `from astrbot.api.web import file_response` | — |
 | `stream_response` | `from astrbot.api.web import stream_response` | — |
 | `PluginUploadFile` | `from astrbot.api.web import PluginUploadFile` | — |
-| `SessionController` | `from astrbot.core.utils.session_waiter import SessionController` | — |
-| `session_waiter` | `from astrbot.core.utils.session_waiter import session_waiter` | `from astrbot.api import session_waiter` |
+| `SessionController` | `from astrbot.api.util import SessionController` (**4.30+**); private path still works | — |
+| `session_waiter` | `from astrbot.api.util import session_waiter` (**4.30+**); private path still works | `from astrbot.api import session_waiter` |
 | `Star` | `from astrbot.api.star import Star` | `from astrbot.api import Star` |
 | `StarTools` | `from astrbot.api.star import StarTools` | `from astrbot.api import StarTools` |
-| `ToolExecResult` | `from astrbot.core.agent.tool import ToolExecResult` | — |
+| `ToolExecResult` | `from astrbot.api import ToolExecResult` (**4.30+**) — private path also works | — |
 | `ToolSet` | `from astrbot.core.agent.tool import ToolSet` | — |
+| `ViewSpec` / `ViewResult` | `from astrbot.api.interactive_ui import ViewSpec, ViewResult` (**4.30+**) | — |
+| `get_astrbot_plugin_data_path` | `from astrbot.api.util import get_astrbot_plugin_data_path` (**4.30+**) | — |
+| `get_astrbot_data_path` | `from astrbot.api.util import get_astrbot_data_path` (**4.30+**) | — |
 | `Video` | `from astrbot.api.message_components import Video` | — |
 
 > **Deprecated — still known**: `register` (`from astrbot.api.star import register`) — use `metadata.yaml` instead.
@@ -127,10 +130,13 @@ from astrbot.api import ProviderRequest
 # ✅ CORRECT
 from astrbot.api.provider import ProviderRequest, LLMResponse
 
-# ❌ WRONG — session_waiter is under astrbot.core.utils
+# ❌ WRONG — session_waiter is NOT exported from astrbot.api
 from astrbot.api import session_waiter
 
-# ✅ CORRECT
+# ✅ CORRECT — 4.30+ public path
+from astrbot.api.util import session_waiter, SessionController
+
+# ✅ ALSO CORRECT — private path, still present in 4.30
 from astrbot.core.utils.session_waiter import session_waiter, SessionController
 ```
 
@@ -200,7 +206,7 @@ async def on_llm_req(self, event, req):
 - [ ] All `@filter`-decorated methods MUST include `event` parameter (except `on_astrbot_loaded`)
 - [ ] Handler methods MUST be `async def`
 - [ ] All `@filter.command` methods MUST have a docstring — AstrBot displays it in the WebUI as the command description
-- [ ] **Command arg policy (H1-B)** — official typed params are valid (4.27.4 smoke). Models must pick ONE style:
+- [ ] **Command arg policy (H1-B)** — official typed params are valid (4.30.x smoke). Models must pick ONE style:
   - Structured numeric/flags → annotated typed params (`a: int, b: int`)
   - Free-text remainder → no extra params; parse `event.message_str` **after stripping the command prefix** (message_str is full plaintext)
   - Untyped extras / free-text `str` extras → 🟡 FIX-02 (annotate or switch to message_str remainder)
@@ -219,7 +225,7 @@ async def weather(self, event: AstrMessageEvent):
     result = await fetch_weather(city)
     yield event.plain_result(result)
 
-# ✅ CORRECT — structured numeric (official; allowed on ≥4.27.4)
+# ✅ CORRECT — structured numeric (official; allowed on 4.30.x)
 @filter.command("add")
 async def add(self, event: AstrMessageEvent, a: int, b: int):
     """Add two integers."""
@@ -233,7 +239,7 @@ async def weather(self, event: AstrMessageEvent, city):
     yield event.plain_result(result)
 ```
 
-> **Why (runtime)**: On AstrBot **4.27.4**, annotated typed command params bind correctly; framework returns friendly errors for missing/type mismatches. Historical `got multiple values` is **not** reproduced for normal typed commands. `event.message_str` remains the **full message text** (including the command name) — free-text handlers must strip the command prefix before treating the remainder as user input. Policy detail: FIX-02 / SKILL Mandatory Command argument policy.
+> **Why (runtime)**: On AstrBot **4.30.x**, annotated typed command params bind correctly; framework returns friendly errors for missing/type mismatches. Historical `got multiple values` is **not** reproduced for normal typed commands. `event.message_str` remains the **full message text** (including the command name) — free-text handlers must strip the command prefix before treating the remainder as user input. Policy detail: FIX-02 / SKILL Mandatory Command argument policy.
 
 ```python
 # ✅ CORRECT

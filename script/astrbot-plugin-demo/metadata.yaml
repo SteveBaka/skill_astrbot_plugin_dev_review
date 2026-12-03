@@ -1,6 +1,7 @@
 name: astrbot_plugin_helloworld
 display_name: helloworld
 desc: AstrBot 插件示例。
-version: v1.0.0
+version: 1.0.0
 author: YourName
 repo: https://github.com/YourName/astrbot_plugin_helloworld
+astrbot_version: ">=4.30,<5"

@@ -327,14 +327,18 @@ class TestWorkspaceCleanup:
             if request.url.path == "/api/v1/conversations":
                 return httpx.Response(
                     200,
-                    json={"status": "ok", "data": {"conversations": [], "pagination": {"page": 1, "total_pages": 1}}},
+                    json={
+                        "status": "ok",
+                        "data": {"conversations": [], "pagination": {"page": 1, "total_pages": 1}},
+                    },
                 )
             return httpx.Response(200, json={"status": "error", "message": "Permission denied"})
 
         client = AstrBotClient(load_config())
 
-        def patched(method, path, *, params=None, json_body=None, timeout=None,
-                    max_total_seconds=None):
+        def patched(
+            method, path, *, params=None, json_body=None, timeout=None, max_total_seconds=None
+        ):
             transport = httpx.MockTransport(handler)
             with httpx.Client(transport=transport) as hc:
                 resp = hc.request(method.upper(), client._url(path), params=params, json=json_body)
@@ -357,12 +361,19 @@ class TestWorkspaceCleanup:
 
         client = AstrBotClient(load_config())
 
-        def patched(method, path, *, params=None, json_body=None, timeout=None,
-                    max_total_seconds=None):
+        def patched(
+            method, path, *, params=None, json_body=None, timeout=None, max_total_seconds=None
+        ):
             def handler(request):
                 if request.url.path == "/api/v1/chat/sessions":
                     return httpx.Response(200, json={"status": "ok", "data": {"sessions": []}})
-                return httpx.Response(200, json={"status": "ok", "data": {"conversations": [], "pagination": {"page": 1, "total_pages": 1}}})
+                return httpx.Response(
+                    200,
+                    json={
+                        "status": "ok",
+                        "data": {"conversations": [], "pagination": {"page": 1, "total_pages": 1}},
+                    },
+                )
 
             transport = httpx.MockTransport(handler)
             with httpx.Client(transport=transport) as hc:
@@ -416,7 +427,12 @@ class TestExtraMessagesQuota:
             return json.dumps(
                 {
                     "ok": True,
-                    "summary": {"plain_texts": ["ok"], "errors": [], "records": [], "attachments": []},
+                    "summary": {
+                        "plain_texts": ["ok"],
+                        "errors": [],
+                        "records": [],
+                        "attachments": [],
+                    },
                 }
             )
 

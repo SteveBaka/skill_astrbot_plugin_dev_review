@@ -4,3 +4,4 @@ desc: 基于 session_waiter 的多轮问答游戏插件。
 version: v1.0.0
 author: Example
 repo: https://github.com/Example/astrbot_plugin_quiz
+astrbot_version: ">=4.30,<5"

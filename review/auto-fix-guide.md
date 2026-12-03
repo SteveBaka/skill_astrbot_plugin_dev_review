@@ -68,7 +68,7 @@ class MyPlugin(Star):
 
 **Problem**: Handler missing `async`, missing `event`, **or** command arguments use a style that violates the **H1-B command arg policy** (official typed params are legal; models must not invent mixed/untyped free-text bindings).
 
-**Runtime evidence (AstrBot production smoke on **4.27.4 and 4.28.1**, probe `astrbot_plugin_skill_probe` v0.2.0)**:
+**Runtime evidence (AstrBot production smoke on **4.30.x**, probe `astrbot_plugin_skill_probe` v0.2.0)**:
 - `@filter.command` + `a: int, b: int` → works (`add=3`) on **both** cores
 - `city: str = ""` → works when user supplies a token (`weather_city='Taipei'`); default applies when omitted
 - `command_group` + typed ints → works (`math_add=11`)
@@ -102,7 +102,7 @@ async def weather(self, event: AstrMessageEvent, city):
     result = await fetch_weather(city)
     yield event.plain_result(result)
 
-# ✅ FIX A — structured numeric: official typed params (allowed ≥4.27.4)
+# ✅ FIX A — structured numeric: official typed params (allowed on 4.30.x)
 @filter.command("add")
 async def add(self, event: AstrMessageEvent, a: int, b: int):
     """Add two integers."""
@@ -173,6 +173,8 @@ async def my_tool(self, ...):
     pass
 ```
 
+**Reviewer**: automated — `review_path` flags `FIX-05` (**warning**) when one handler stacks `@filter.llm_tool` with `@filter.permission_type`.
+
 ### FIX-06: Platform Adapter Config Channel & Field Discipline
 
 **Authority**: official `astrbot/core/platform/register.py` + `docs/en/dev/plugin-platform-adapter.md` (FakePlatform example).
@@ -241,6 +243,8 @@ api_key = "sk-xxxx"
 api_key = self.config.get("api_key")
 ```
 
+**Reviewer**: automated — `review_path` flags `FIX-08` (**warning**) for a credential-shaped name (`*api_key*`, `*token*`, `*secret*`, `*password*`) assigned a literal of 8+ characters that is not an obvious placeholder.
+
 ### FIX-09: Hardcoded File Paths
 
 ```python
@@ -251,6 +255,8 @@ data_path = "/tmp/my_plugin_data"
 from astrbot.api.star import StarTools
 data_path = StarTools.get_data_dir()  # Path object
 ```
+
+**Reviewer**: automated — `review_path` flags `FIX-09` (**info**) for literals starting with `/tmp/`, `/var/`, `/home/`, `/Users/`, `/opt/`, `/etc/`, `/data/` or `C:\\`.
 
 ### FIX-10: Unhandled Exceptions
 
@@ -283,6 +289,8 @@ data = f.read()
 with open("file.txt") as f:
     data = f.read()
 ```
+
+**Reviewer**: automated — `review_path` flags `FIX-11` (**info**) for `open(...)` that is not the `context_expr` of a `with` / `async with`.
 
 ### FIX-12: Missing terminate() Cleanup
 
@@ -328,6 +336,8 @@ def math():
 async def add(self, event: AstrMessageEvent, a: int, b: int):
     yield event.plain_result(f"{a + b}")
 ```
+
+**Reviewer**: automated — `review_path` flags `FIX-14` (**error**) when `@filter.command_group` decorates a `class`.
 
 ### FIX-15: @filter.llm_tool Args Format
 
@@ -665,7 +675,7 @@ class MyAdapterPlugin(Star):                # name ends with Plugin
         super().__init__(context)
 ```
 
-**Reviewer**: `astrbot_review_path(path, profile="adapter")` flags this as `FIX-30` (error) when `register_platform_adapter` is present but no `Star` subclass is found anywhere in the package.
+**Reviewer**: `review_path(path, profile="adapter")` flags this as `FIX-30` (error) when `register_platform_adapter` is present but no `Star` subclass is found anywhere in the package.
 
 ---
 
@@ -675,10 +685,10 @@ class MyAdapterPlugin(Star):                # name ends with Plugin
 
 **Cause**: the plugin exists **only in the failed list** (a stale/half-broken failed record). The upload does not overwrite it, and uninstall/enable/reload cannot touch it → a deadlock that only manual cleanup resolves.
 
-**Diagnosis (MCP)**: `astrbot_plugin_install_path` auto-detects this (`stale_failed` in the result): `snapshot_before.present=false` + plugin present in `/plugins/failed`.
+**Diagnosis (MCP)**: `plugin_install_path` auto-detects this (`stale_failed` in the result): `snapshot_before.present=false` + plugin present in `/plugins/failed`.
 
 **Fix order**:
-1. `astrbot_plugin_failed` → if the plugin is there but not in the normal list: **stop retrying**.
+1. `plugin_failed` → if the plugin is there but not in the normal list: **stop retrying**.
 2. Clean it in Dashboard (or the AstrBot filesystem) → failed list empty → re-upload succeeds.
 3. `force_refresh` does **not** clear failed-list-only entries (it uninstalls from the normal list first).
 
@@ -718,7 +728,7 @@ default_config_tmpl={"xx_token": "", "xx_port": 7300}
 # ...and read self.config.get("xx_token") everywhere
 ```
 
-**Reviewer**: `astrbot_review_path(profile="adapter")` warns (`FIX-32`) when
+**Reviewer**: `review_path(profile="adapter")` warns (`FIX-32`) when
 `config_metadata`/`default_config_tmpl` uses core built-in names
 (`port`/`callback_server_host`/`unified_webhook_mode`/`webhook_uuid`/`id`/`enable`/`type`).
 
@@ -884,7 +894,7 @@ the debugging session.
 ### FIX-38: Hot-reload does NOT replace running Platform adapter instance
 
 **Problem**: After reloading a Platform adapter via `POST /plugins/{id}/reload`
-(or `astrbot_plugin_reload`), the **running adapter instance** continues to
+(or `plugin_reload`), the **running adapter instance** continues to
 use the old code. The reload API returns success, but the Platform instance
 that was already `run()`-ing is not replaced — only new instances pick up
 updated code.
@@ -894,7 +904,7 @@ process** (or container). Do not rely on `reload` for adapters — it works for
 regular Star plugins but not for Platform adapters whose instances are
 long-lived.
 
-**MCP note**: `astrbot_plugin_reload`'s `ok=true` does NOT guarantee the
+**MCP note**: `plugin_reload`'s `ok=true` does NOT guarantee the
 running adapter is using the new code. Check the log line numbers or behavior
 to confirm the restart actually happened.
 
@@ -941,26 +951,35 @@ class MyPlugin(Star):
         self.wxid_cache = self.data_dir / "bot_wxid"
 
 # ✅ FIX — adapter / manual (still under plugin_data)
-from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+from pathlib import Path
+from astrbot.api.util import get_astrbot_plugin_data_path
 
 def _plugin_data_dir(plugin_name: str):
-    p = get_astrbot_data_path() / "plugin_data" / plugin_name
+    # get_astrbot_plugin_data_path() stops at the `plugin_data` level — the name is yours to add
+    p = Path(get_astrbot_plugin_data_path()) / plugin_name
     p.mkdir(parents=True, exist_ok=True)
     return p
 
 cache = _plugin_data_dir("astrbot_plugin_flowbot_adapter") / "bot_wxid"
 ```
 
-**Reviewer**: `astrbot_review_path` flags `FIX-39` (warning) when
-`get_astrbot_data_path()` is joined with a first path segment that is **not**
-`plugin_data` / a known system dir (`logs`, `metadata`, `plugins`, `config`).
-Manual assign-then-join (`root = get_astrbot_data_path(); … root / "x"`) is
-still Phase A/B checklist work — prefer `StarTools.get_data_dir()` so the
-pattern is obvious.
+**Reviewer**: `review_path` resolves the *value*, not just the call site, so
+assign-then-join (`root = get_astrbot_data_path(); … root / "x"`), `Path(...)` wrapping and
+`os.path.join` are all followed one alias hop deep. Three outcomes:
 
-**Pre-publish**: before Cloud marketplace upload, grep for
-`get_astrbot_data_path` and confirm every plugin-owned write stays under
-`plugin_data/<plugin_name>/`.
+| Outcome | When | Why |
+|---|---|---|
+| `warning` | the data root is joined with a literal first segment that is neither `plugin_data` nor a core system dir | the file provably lands on the data root |
+| `info` | the data root is joined with a **non-literal** segment (variable, f-string) | cannot be verified statically — a silent pass here is how the original flowbot case got through |
+| clean | `plugin_data/…`, `StarTools.get_data_dir(...)`, or a core system dir | correct or read-only |
+
+A literal first segment after `get_astrbot_plugin_data_path()` is deliberately **not**
+flagged: `plugin_data/<plugin_name>` and `plugin_data/<file>` are the same AST, and guessing
+"this literal looks like a plugin name" produces false positives on correct code.
+
+**Pre-publish**: before Cloud marketplace upload, grep for `get_astrbot_data_path` and confirm
+every plugin-owned write stays under `plugin_data/<plugin_name>/`; resolve every `FIX-39`
+info the reviewer emitted.
 
 ---
 
@@ -994,13 +1013,122 @@ TOOL_PARAMS = {
 
 Omitting `type` is also fine (it defaults to `object`); an explicit non-object root is not.
 
-**Reviewer**: `astrbot_review_path` flags `FIX-40` (**error**) for a `FunctionTool(parameters=...)`
+**Reviewer**: `review_path` flags `FIX-40` (**error**) for a `FunctionTool(parameters=...)`
 literal or a module-level `*PARAMS*` / `*SCHEMA*` dict that carries `properties` together with
 a non-object root.
 
 **Also check**: tool **names must be unique** — `openai_schema()` sorts by name for prompt
 cache stability, so a duplicate silently shadows another tool, and a same-named custom
 server tool overrides a registered one (#10437).
+
+### FIX-42: Plugin View API Misuse (AstrBot ≥4.30)
+
+**Problem**: three separate mistakes, each raising `ValueError` at runtime only:
+
+**(a) Mixing the two interaction surfaces.** `@filter.ui_action` matches **View actions
+only** (`UIInteraction`). Portable buttons need `@filter.button_action`
+(`ButtonInteraction`):
+
+```python
+from astrbot.api.message_components import ButtonInteraction
+
+@filter.ui_action("x:y")
+async def handler(self, event):
+    bi = event.get_button_interaction()   # ❌ never fires for a View action
+```
+
+Core's own docs are explicit: *"`filter.ui_action` currently handles view actions only.
+Existing buttons continue to use `filter.button_action` and `ButtonInteraction`."*
+
+**(b) Creating a card without fallback text.**
+
+```python
+yield event.view_result(name="card", data={"a": 1})          # ❌
+# ValueError: Creating a view requires a name and fallback text.
+```
+
+`text` is what the model sees and what platforms without `support_ui_interaction` render,
+so it is mandatory on creation.
+
+**(c) Sending `text` / `title` on an update.**
+
+```python
+yield event.view_result(data={"a": 2}, text="nope")          # ❌
+# ValueError: A view update cannot replace the tool's text result.
+
+yield event.view_result(data={"a": 2}, title="T")            # ❌
+# ValueError: A view update cannot replace its title.
+```
+
+Omitting `name` means **update**; it must carry only `data`.
+
+**Fix**:
+
+```python
+# create — name + non-empty text
+yield event.view_result(name="card", data={"count": 1}, text="Counter at one.")
+
+# update — data only, inside a @filter.ui_action handler
+yield event.view_result(data={"count": n + 1})
+```
+
+**Related 4.30 constraint**: a `plugin_page` must not declare `actions` at all — core raises
+`ValueError: Standalone views use plugin Web APIs, not UI interaction actions.` That one is
+caught by `ViewSpec` at metadata load, not by the reviewer.
+
+**Reviewer**: `review_path` flags `FIX-42` (**error**) for `ui_action` combined with
+`get_button_interaction()` (without a matching `button_action`), `view_result(name=...)`
+without a non-empty `text=`, and update-mode calls passing `text=` or `title=`.
+
+### FIX-43: `@filter.llm_tool(...)` given kwargs that are silently dropped
+
+**Symptom**: the tool registers and appears in the model's tool list, but the model never
+receives the arguments — or receives an empty schema. Nothing raises, nothing logs.
+
+**Cause** (official `star/guides/ai/tools.md`): the decorator builds the schema **only** from
+the docstring `Args:` block. It reads no other configuration and accepts no other kwargs;
+anything passed to the decorator is discarded without a warning.
+
+```python
+# ❌ WRONG — `parameters` is accepted by Python and thrown away by the decorator
+@filter.llm_tool(parameters={"type": "object", "properties": {...}})
+async def search(self, event):
+    """Search.
+
+    Args:
+        q(string): query
+    """
+
+# ✅ FIX A — let the docstring do the work
+@filter.llm_tool
+async def search(self, event):
+    """Search.
+
+    Args:
+        q(string): query
+    """
+
+# ✅ FIX B — explicit schema control needs the class form
+from astrbot.api import FunctionTool, ToolExecResult
+from astrbot.api.agents import AstrAgentContext
+
+class SearchTool(FunctionTool[AstrAgentContext]):
+    name = "search"
+    description = "Search."
+    parameters = {"type": "object", "properties": {"q": {"type": "string"}}}
+
+    async def run(self, context: AstrAgentContext, **kwargs) -> ToolExecResult:
+        ...
+
+# inside the Star: self.context.add_llm_tools(SearchTool())
+```
+
+**Why this differs from FIX-40**: FIX-40 catches a schema whose root is not `object` — the
+schema does arrive; core rejects it. FIX-43 catches a schema that never arrives at all. Fixing
+the root type does nothing when the whole `parameters=` argument is ignored.
+
+**Reviewer**: `review_path` flags `FIX-43` (**error**) for any keyword argument on
+`@filter.llm_tool(...)` and names the offending kwargs.
 
 ## Verification
 

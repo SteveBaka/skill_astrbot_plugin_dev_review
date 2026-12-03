@@ -207,6 +207,140 @@ class TestStructureRules:
         assert "FIX-39" not in _rules(report, "error")
 
 
+class TestCommonAntipatterns:
+    """FIX-05 / FIX-08 / FIX-09 / FIX-11 / FIX-14 — rules that used to be prose only."""
+
+    @staticmethod
+    def _scan(src: str):
+        import ast
+
+        from runtime.review_static import scan_common_antipatterns
+
+        return scan_common_antipatterns("main.py", ast.parse(src))
+
+    @staticmethod
+    def _rules(src: str) -> set[str]:
+        return {f.rule for f in TestCommonAntipatterns._scan(src)}
+
+    def test_fix05_flags_permission_type_on_llm_tool(self):
+        src = (
+            "@filter.llm_tool('x')\n"
+            "@filter.permission_type(filter.PermissionType.ADMIN)\n"
+            "async def t(self, e): pass\n"
+        )
+        assert "FIX-05" in self._rules(src)
+
+    def test_fix05_accepts_permission_type_on_command(self):
+        src = (
+            "@filter.command('x')\n"
+            "@filter.permission_type(filter.PermissionType.ADMIN)\n"
+            "async def t(self, e): pass\n"
+        )
+        assert "FIX-05" not in self._rules(src)
+
+    def test_fix14_flags_command_group_on_class(self):
+        assert "FIX-14" in self._rules("@filter.command_group('m')\nclass M:\n    pass\n")
+
+    def test_fix14_accepts_command_group_on_function(self):
+        assert "FIX-14" not in self._rules("@filter.command_group('m')\ndef m(): pass\n")
+
+    def test_fix08_flags_literal_credential(self):
+        assert "FIX-08" in self._rules('api_key = "sk-live-abcdef123456"\n')
+
+    def test_fix08_ignores_placeholder_and_short_values(self):
+        assert "FIX-08" not in self._rules('api_key = "your_key_here"\n')
+        assert "FIX-08" not in self._rules('token = "abc"\n')
+
+    def test_fix08_ignores_computed_values(self):
+        assert "FIX-08" not in self._rules('api_key = os.environ["K"]\n')
+
+    def test_fix09_flags_absolute_paths(self):
+        assert "FIX-09" in self._rules('p = "/tmp/x"\n')
+        assert "FIX-09" in self._rules('p = "C:\\\\Users\\\\x"\n')
+
+    def test_fix09_ignores_relative_paths(self):
+        assert "FIX-09" not in self._rules('p = "data/file.txt"\n')
+
+    def test_fix11_flags_bare_open(self):
+        assert "FIX-11" in self._rules("f = open('a.txt')\nd = f.read()\n")
+
+    def test_fix11_accepts_with_and_async_with(self):
+        assert "FIX-11" not in self._rules("with open('a.txt') as f:\n    d = f.read()\n")
+        assert "FIX-11" not in self._rules(
+            "async def m():\n    async with open('a') as f:\n        pass\n"
+        )
+
+
+class TestFIX39DataRootResolution:
+    """FIX-39 must follow the value, not just match a literal next to the call."""
+
+    @staticmethod
+    def _scan(src: str):
+        import ast
+
+        from runtime.review_static import scan_data_root_paths
+
+        return scan_data_root_paths("main.py", ast.parse(src))
+
+    @staticmethod
+    def _flagged(findings) -> set[str]:
+        return {f.severity for f in findings}
+
+    def test_assign_then_join_is_still_a_data_root_hit(self):
+        found = self._scan(
+            "from astrbot.api.util import get_astrbot_data_path\n"
+            "root = get_astrbot_data_path()\n"
+            "cache = root / 'cache.json'\n"
+        )
+        assert "warning" in self._flagged(found)
+
+    def test_path_wrapped_root_is_resolved(self):
+        found = self._scan(
+            "from pathlib import Path\n"
+            "from astrbot.api.util import get_astrbot_data_path\n"
+            "p = Path(get_astrbot_data_path()) / 'cache.json'\n"
+        )
+        assert "warning" in self._flagged(found)
+
+    def test_variable_segment_reports_unverified_instead_of_passing(self):
+        for seg in ("fname", "f'{n}.json'"):
+            found = self._scan(
+                "from astrbot.api.util import get_astrbot_data_path\n"
+                f"p = get_astrbot_data_path() / {seg}\n"
+            )
+            assert "info" in self._flagged(found), seg
+            assert "warning" not in self._flagged(found), seg
+
+    def test_join_with_variable_segment_reports_unverified(self):
+        found = self._scan(
+            "import os\n"
+            "from astrbot.api.util import get_astrbot_data_path\n"
+            "p = os.path.join(get_astrbot_data_path(), name)\n"
+        )
+        assert "info" in self._flagged(found)
+
+    def test_public_helpers_are_clean(self):
+        src = (
+            "import os\n"
+            "from pathlib import Path\n"
+            "from astrbot.api.star import StarTools\n"
+            "from astrbot.api.util import get_astrbot_data_path, get_astrbot_plugin_data_path\n"
+            "a = StarTools.get_data_dir() / 'c.json'\n"
+            "b = StarTools.get_data_dir('astrbot_plugin_x') / 'c.json'\n"
+            "c = Path(get_astrbot_data_path()) / 'plugin_data' / 'astrbot_plugin_x' / 'c.json'\n"
+            "d = Path(get_astrbot_plugin_data_path()) / 'astrbot_plugin_x' / 'c.json'\n"
+            "e = os.path.join(get_astrbot_data_path(), 'logs', 'astrbot.log')\n"
+        )
+        assert not self._scan(src)
+
+    def test_plugin_data_level_without_a_literal_reports_unverified(self):
+        found = self._scan(
+            "from astrbot.api.util import get_astrbot_plugin_data_path\n"
+            "p = get_astrbot_plugin_data_path() / name\n"
+        )
+        assert "info" in self._flagged(found)
+
+
 # ── metadata / requirements ────────────────────────────────────
 
 
@@ -584,7 +718,9 @@ class TestToolSchemaRoot:
     def test_accepts_object_root(self):
         from runtime.review_static import review_plugin_directory
 
-        d = self._plugin('TOOL_PARAMS = {"type": "object", "properties": {"a": {"type": "string"}}}\n')
+        d = self._plugin(
+            'TOOL_PARAMS = {"type": "object", "properties": {"a": {"type": "string"}}}\n'
+        )
         assert not [f for f in review_plugin_directory(d).findings if f.rule == "FIX-40"]
 
     def test_accepts_omitted_type(self):
@@ -593,8 +729,169 @@ class TestToolSchemaRoot:
         d = self._plugin('TOOL_PARAMS = {"properties": {"a": {"type": "string"}}}\n')
         assert not [f for f in review_plugin_directory(d).findings if f.rule == "FIX-40"]
 
+
+class TestLlmToolDecoratorKwargs:
+    """FIX-43: `@filter.llm_tool(...)` silently drops every decorator kwarg."""
+
+    @staticmethod
+    def _plugin(main_src: str):
+        import pathlib
+        import tempfile
+
+        d = pathlib.Path(tempfile.mkdtemp())
+        (d / "metadata.yaml").write_text(
+            "name: astrbot_plugin_t\ndesc: d\nversion: '1.0'\nauthor: a\n"
+        )
+        (d / "main.py").write_text(main_src)
+        return d
+
+    def test_flags_parameters_kwarg(self):
+        from runtime.review_static import review_plugin_directory
+
+        d = self._plugin(
+            "from astrbot.api.event import filter\n"
+            "class P:\n"
+            "    @filter.llm_tool(parameters={'type': 'object', 'properties': {}})\n"
+            "    async def t(self, event):\n"
+            '        """x\n\n        Args:\n            a(string): b\n        """\n'
+        )
+        hits = [f for f in review_plugin_directory(d).findings if f.rule == "FIX-43"]
+        assert len(hits) == 1
+        assert hits[0].severity == "error"
+        assert "parameters" in hits[0].message
+
+    def test_flags_multiple_ignored_kwargs(self):
+        from runtime.review_static import review_plugin_directory
+
+        d = self._plugin(
+            "from astrbot.api.event import filter\n"
+            "@filter.llm_tool(name='x', description='d')\n"
+            "async def t(event):\n"
+            "    pass\n"
+        )
+        r = review_plugin_directory(d)
+        assert [f for f in r.findings if f.rule == "FIX-43"]
+
+    def test_accepts_bare_decorator(self):
+        from runtime.review_static import review_plugin_directory
+
+        d = self._plugin(
+            "from astrbot.api.event import filter\n"
+            "class P:\n"
+            "    @filter.llm_tool\n"
+            "    async def t(self, event):\n"
+            "        pass\n"
+        )
+        assert not [f for f in review_plugin_directory(d).findings if f.rule == "FIX-43"]
+
+    def test_ignores_other_decorators(self):
+        from runtime.review_static import review_plugin_directory
+
+        d = self._plugin(
+            "from astrbot.api.event import filter\n"
+            "@filter.command('hi')\n"
+            "async def t(event):\n"
+            "    pass\n"
+        )
+        assert not [f for f in review_plugin_directory(d).findings if f.rule == "FIX-43"]
+
     def test_ignores_unrelated_dict(self):
         from runtime.review_static import review_plugin_directory
 
         d = self._plugin('OTHER_SCHEMA = {"type": "array"}\n')
         assert not [f for f in review_plugin_directory(d).findings if f.rule == "FIX-40"]
+
+
+class TestViewsContract:
+    """FIX-42: 4.30 View API misuse that raises ValueError at runtime."""
+
+    @staticmethod
+    def _plugin(main_src: str):
+        import pathlib
+        import tempfile
+
+        d = pathlib.Path(tempfile.mkdtemp())
+        (d / "metadata.yaml").write_text(
+            "name: astrbot_plugin_t\ndesc: d\nversion: '1.0'\nauthor: a\n"
+        )
+        (d / "main.py").write_text(main_src)
+        return d
+
+    def _hits(self, src: str):
+        from runtime.review_static import review_plugin_directory
+
+        return [
+            f for f in review_plugin_directory(self._plugin(src)).findings if f.rule == "FIX-42"
+        ]
+
+    def test_flags_create_without_text(self):
+        hits = self._hits(
+            "class P:\n"
+            "    @filter.command('c')\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(name='card', data={'a': 1})\n"
+        )
+        assert len(hits) == 1
+        assert hits[0].severity == "error"
+        assert "text" in hits[0].message
+
+    def test_flags_blank_text(self):
+        hits = self._hits(
+            "class P:\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(name='card', data={}, text='   ')\n"
+        )
+        assert len(hits) == 1
+
+    def test_flags_update_with_text(self):
+        hits = self._hits(
+            "class P:\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(data={'a': 2}, text='nope')\n"
+        )
+        assert len(hits) == 1
+        assert "update" in hits[0].message
+
+    def test_flags_update_with_title(self):
+        hits = self._hits(
+            "class P:\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(data={'a': 2}, title='T')\n"
+        )
+        assert len(hits) == 1
+
+    def test_flags_ui_action_with_button_interaction(self):
+        hits = self._hits(
+            "from astrbot.api.event import filter\n"
+            "from astrbot.api.message_components import ButtonInteraction\n"
+            "class P:\n"
+            "    @filter.ui_action('x:y')\n"
+            "    async def c(self, event):\n"
+            "        bi = event.get_button_interaction()\n"
+            "        yield event.view_result(data={})\n"
+        )
+        assert len(hits) == 1
+        assert "ui_action" in hits[0].message
+
+    def test_accepts_valid_create(self):
+        assert not self._hits(
+            "class P:\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(name='card', data={'a': 1}, text='ok')\n"
+        )
+
+    def test_accepts_valid_update(self):
+        assert not self._hits(
+            "class P:\n"
+            "    async def c(self, event):\n"
+            "        yield event.view_result(data={'a': 3})\n"
+        )
+
+    def test_accepts_button_action_alone(self):
+        assert not self._hits(
+            "from astrbot.api.message_components import ButtonInteraction\n"
+            "class P:\n"
+            "    @filter.button_action('x:y')\n"
+            "    async def c(self, event):\n"
+            "        yield event.plain_result('ok')\n"
+        )

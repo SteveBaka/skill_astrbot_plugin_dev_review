@@ -176,10 +176,20 @@ def runtime_impact(drift: dict[str, list[str]], runtime_paths: set[str]) -> list
     return sorted(impacted)
 
 
+# Runtime paths that exist in core source but are deliberately absent from the published
+# spec, because they need a dashboard-only scope the public document does not describe.
+# They are not drift; a new entry here must be justified in mcp/OPENAPI-SYNC.md.
+SPEC_UNDOCUMENTED_RUNTIME_PATHS = {
+    "/api/v1/stats/version",  # `system` scope — core route, never published
+}
+
+
 def check_runtime_vs_spec(spec_ops: dict[str, list[str]], runtime_paths: set[str]) -> list[str]:
     """Runtime-used paths with no matching template in a spec (broken contract)."""
     resolved = _resolve_against_spec(runtime_paths, spec_ops)
-    return sorted(p for p, hit in resolved.items() if hit is None)
+    return sorted(
+        p for p, hit in resolved.items() if hit is None and p not in SPEC_UNDOCUMENTED_RUNTIME_PATHS
+    )
 
 
 def empty_drift() -> dict[str, list[str]]:
@@ -199,21 +209,15 @@ def load_baseline(path: Path = BASELINE_PATH) -> dict[str, list[str]]:
     if not isinstance(accepted, dict):
         print(f"[drift] WARNING: {path.name} has no 'accepted_drift' object; ignoring it")
         return empty_drift()
-    return {
-        key: [p for p in accepted.get(key, []) if isinstance(p, str)] for key in DRIFT_KEYS
-    }
+    return {key: [p for p in accepted.get(key, []) if isinstance(p, str)] for key in DRIFT_KEYS}
 
 
 def split_by_baseline(
     drift: dict[str, list[str]], accepted: dict[str, list[str]]
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """Split raw drift into (new_drift, stale_baseline_entries)."""
-    new = {
-        key: [p for p in drift[key] if p not in set(accepted[key])] for key in DRIFT_KEYS
-    }
-    stale = {
-        key: [p for p in accepted[key] if p not in set(drift[key])] for key in DRIFT_KEYS
-    }
+    new = {key: [p for p in drift[key] if p not in set(accepted[key])] for key in DRIFT_KEYS}
+    stale = {key: [p for p in accepted[key] if p not in set(drift[key])] for key in DRIFT_KEYS}
     return new, stale
 
 

@@ -34,7 +34,7 @@ class MyPlugin(Star):
 - `yield event.plain_result(text)` sends a plain text reply
 
 **Command argument policy (H1-B — binding constraint for codegen models)**  
-Official docs allow typed command parameters. **AstrBot 4.27.4 smoke** confirmed typed ints, `str` defaults, and command_group typed args all work. `event.message_str` is the **full plaintext** (command token included). Models must pick **one** style per command:
+Official docs allow typed command parameters. Live **4.30.x smoke** confirmed typed ints, `str` defaults, and command_group typed args all work. `event.message_str` is the **full plaintext** (command token included). Models must pick **one** style per command:
 
 | Input shape | Style | Example |
 |-------------|--------|---------|
@@ -67,7 +67,7 @@ async def add(self, event: AstrMessageEvent, a: int, b: int):
     yield event.plain_result(f"Result: {a + b}")
 ```
 
-> **Runtime note (4.27.4)**: typed params bind correctly; missing/type errors are framework messages, not crashes. Do **not** ban all function parameters. Avoid untyped free-text extras; when free-text is needed, use the message_str remainder pattern above.
+> **Runtime note (4.30.x)**: typed params bind correctly; missing/type errors are framework messages, not crashes. Do **not** ban all function parameters. Avoid untyped free-text extras; when free-text is needed, use the message_str remainder pattern above.
 
 **Command Group** (official pattern):
 

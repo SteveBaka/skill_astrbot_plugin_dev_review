@@ -261,9 +261,7 @@ class TestCleanupOwnership:
         def handler(request: httpx.Request) -> httpx.Response:
             calls.append(request.method)
             if request.method == "GET":
-                sessions = [
-                    {"session_id": i, "platform_id": "webchat"} for i in listed_ids
-                ]
+                sessions = [{"session_id": i, "platform_id": "webchat"} for i in listed_ids]
                 return httpx.Response(
                     200,
                     json={
@@ -285,9 +283,7 @@ class TestCleanupOwnership:
                 ),
             )
 
-        monkeypatch.setattr(
-            tools_chat, "AstrBotClient", lambda cfg=None: _mock_client(handler)
-        )
+        monkeypatch.setattr(tools_chat, "AstrBotClient", lambda cfg=None: _mock_client(handler))
 
     def test_key_owner_is_auto_deletable(self, env, monkeypatch):
         calls: list[str] = []
@@ -295,9 +291,7 @@ class TestCleanupOwnership:
         # owner == this key's identity ⇒ the session is listed under it ⇒ delete ok
         self._install(monkeypatch, calls, [sid], sid)
         r = json.loads(
-            tools_chat.astrbot_chat_probe(
-                "hi", confirm_probe=True, username="api_key:key123"
-            )
+            tools_chat.astrbot_chat_probe("hi", confirm_probe=True, username="api_key:key123")
         )
         assert r["ok"] is True
         assert r["cleanup"]["mode"] == "auto"
@@ -312,9 +306,7 @@ class TestCleanupOwnership:
         # probe succeeds, but the session is not under this owner → warn loudly
         self._install(monkeypatch, calls, [], sid)
         r = json.loads(
-            tools_chat.astrbot_chat_probe(
-                "hi", confirm_probe=True, username="api_key:wrongkey"
-            )
+            tools_chat.astrbot_chat_probe("hi", confirm_probe=True, username="api_key:wrongkey")
         )
         assert r["ok"] is True
         assert r["cleanup"]["mode"] == "manual"
@@ -325,11 +317,7 @@ class TestCleanupOwnership:
         calls: list[str] = []
         sid = "mcp-smoke-tester"
         self._install(monkeypatch, calls, [sid], sid)
-        r = json.loads(
-            tools_chat.astrbot_chat_probe(
-                "hi", confirm_probe=True, username="tester"
-            )
-        )
+        r = json.loads(tools_chat.astrbot_chat_probe("hi", confirm_probe=True, username="tester"))
         assert r["cleanup"]["mode"] == "manual"
         assert r["cleanup"]["owner_is_api_key_identity"] is False
         assert calls == ["POST"]  # no verification round-trip on the default path
@@ -339,22 +327,16 @@ class TestCleanupOwnership:
 
         def handler(request: httpx.Request) -> httpx.Response:
             if request.method == "GET":
-                return httpx.Response(
-                    200, json={"status": "ok", "data": {"sessions": []}}
-                )
+                return httpx.Response(200, json={"status": "ok", "data": {"sessions": []}})
             captured["body"] = json.loads(request.content.decode())
             return httpx.Response(
                 200,
                 text='data: {"type": "plain", "data": "ok"}\n\ndata: {"type": "end"}\n\n',
             )
 
-        monkeypatch.setattr(
-            tools_chat, "AstrBotClient", lambda cfg=None: _mock_client(handler)
-        )
+        monkeypatch.setattr(tools_chat, "AstrBotClient", lambda cfg=None: _mock_client(handler))
         json.loads(
-            tools_chat.astrbot_chat_probe(
-                "hi", confirm_probe=True, username="api_key:abc:def"
-            )
+            tools_chat.astrbot_chat_probe("hi", confirm_probe=True, username="api_key:abc:def")
         )
         assert captured["body"]["session_id"] == "mcp-smoke-api_key-abc-def"
         assert ":" not in captured["body"]["session_id"].removeprefix("mcp-smoke-")
@@ -564,7 +546,10 @@ class TestCleanupIdempotency:
                     200,
                     json={
                         "status": "ok",
-                        "data": {"conversations": rows, "pagination": {"page": 1, "total_pages": 1}},
+                        "data": {
+                            "conversations": rows,
+                            "pagination": {"page": 1, "total_pages": 1},
+                        },
                     },
                 )
             return httpx.Response(200, json={"status": "ok"})
@@ -618,7 +603,10 @@ class TestCleanupIdempotency:
                     200,
                     json={
                         "status": "ok",
-                        "data": {"conversations": rows, "pagination": {"page": 1, "total_pages": 1}},
+                        "data": {
+                            "conversations": rows,
+                            "pagination": {"page": 1, "total_pages": 1},
+                        },
                     },
                 )
             return httpx.Response(200, json={"status": "ok"})
@@ -718,9 +706,7 @@ class TestAdminOwnerHint:
 
         monkeypatch.setattr(tools_chat, "AstrBotClient", lambda cfg=None: _mock_client(handler))
         r = json.loads(
-            tools_chat.astrbot_chat_probe(
-                "hi", confirm_probe=True, username="admin_user"
-            )
+            tools_chat.astrbot_chat_probe("hi", confirm_probe=True, username="admin_user")
         )
         assert r["ok"] is False
         assert r["error_kind"] == "admin_username_needs_chat_admin"

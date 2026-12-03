@@ -60,13 +60,16 @@ def version_at_least(raw: str | None, minimum: str) -> bool | None:
 
 
 # ── Feature matrix (public OpenAPI templates) ────────────────────────────
-# min_core: documentation hint when path detection is unavailable.
-# fallback: what skill MCP / user should use on older cores.
+# min_core: the skill only serves AstrBot >= 4.30 (`SKILL.md` § Compatibility), so every
+# entry is pinned to that floor rather than to the version where the endpoint first appeared.
+# Pinning it lower made a 4.28 instance look capable in the capability report, which no
+# longer matches either the skill's contract or 4.30.1's install-time range gate (#11585).
+# fallback: what to do when the running instance genuinely lacks the endpoint.
 OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
     "install_upload": {
         "path": "/api/v1/plugins/install/upload",
         "methods": ["post"],
-        "min_core": "4.16",
+        "min_core": "4.30",
         "mutations": True,
         "fallback": None,
         "note": "Scheme A local ZIP upload — skill primary install path",
@@ -74,39 +77,39 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
     "install_url": {
         "path": "/api/v1/plugins/install/url",
         "methods": ["post"],
-        "min_core": "4.27",
+        "min_core": "4.30",
         "mutations": True,
-        "fallback": "astrbot_plugin_install_path",
+        "fallback": "plugin_install_path",
         "note": "Install from remote package URL (OpenAPI PluginUrlInstallRequest: url required)",
     },
     "install_git": {
         "path": "/api/v1/plugins/install/git",
         "methods": ["post"],
-        "min_core": "4.27",
+        "min_core": "4.30",
         "mutations": True,
-        "fallback": "astrbot_plugin_install_path",
+        "fallback": "plugin_install_path",
         "note": "Install from git (PluginRepositoryInstallRequest: repository required, ref optional)",
     },
     "install_github": {
         "path": "/api/v1/plugins/install/github",
         "methods": ["post"],
-        "min_core": "4.27",
+        "min_core": "4.30",
         "mutations": True,
-        "fallback": "astrbot_plugin_install_path",
+        "fallback": "plugin_install_path",
         "note": "Install from GitHub repo shorthand",
     },
     "plugin_update": {
         "path": "/api/v1/plugins/{plugin_id}/update",
         "methods": ["post"],
-        "min_core": "4.27",
+        "min_core": "4.30",
         "mutations": True,
-        "fallback": "astrbot_plugin_install_path",
+        "fallback": "plugin_install_path",
         "note": "Marketplace/source update for one plugin",
     },
     "plugin_update_all": {
         "path": "/api/v1/plugins/update",
         "methods": ["post"],
-        "min_core": "4.27",
+        "min_core": "4.30",
         "mutations": True,
         "fallback": "manual per-plugin update / install_path",
         "note": "Bulk plugin update",
@@ -114,7 +117,7 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
     "plugin_changelog": {
         "path": "/api/v1/plugins/{plugin_id}/changelog",
         "methods": ["get"],
-        "min_core": "4.27",
+        "min_core": "4.30",
         "mutations": False,
         "fallback": "README / GitHub release notes",
         "note": "Per-plugin changelog",
@@ -122,7 +125,7 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
     "plugins_market_changelog": {
         "path": "/api/v1/plugins/changelog",
         "methods": ["get"],
-        "min_core": "4.27",
+        "min_core": "4.30",
         "mutations": False,
         "fallback": None,
         "note": "Market changelog aggregate",
@@ -130,7 +133,7 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
     "validate_repo": {
         "path": "/api/v1/plugins/validate/repo",
         "methods": ["post"],
-        "min_core": "4.27",
+        "min_core": "4.30",
         "mutations": False,
         "fallback": "manual metadata review",
         "note": "Validate repo (PluginValidateRepoRequest: repository|url)",
@@ -138,7 +141,7 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
     "log_level": {
         "path": "/api/v1/plugins/{plugin_id}/log-level",
         "methods": ["get", "put"],
-        "min_core": "4.27",
+        "min_core": "4.30",
         "mutations": False,
         "fallback": "global log level only",
         "note": "Per-plugin log level (public OpenAPI since 4.27)",
@@ -146,15 +149,15 @@ OPENAPI_FEATURES: dict[str, dict[str, Any]] = {
     "version_support_check": {
         "path": "/api/v1/plugins/version-support/check",
         "methods": ["post"],
-        "min_core": "4.27",
+        "min_core": "4.30",
         "mutations": False,
-        "fallback": "assume skill floor >=4.27 for generated plugins",
+        "fallback": "assume skill floor >=4.30 for generated plugins",
         "note": "Official astrbot_version gate probe",
     },
     "plugin_extensions": {
         "path": "/api/v1/plugins/extensions/{plugin_path}",
         "methods": ["get", "post", "put", "patch", "delete"],
-        "min_core": "4.16",
+        "min_core": "4.30",
         "mutations": False,
         "fallback": None,
         "note": "Plugin register_web_api extension routes (log bridge SSE)",
@@ -330,9 +333,8 @@ def feature_status(
             "error_kind": "core_version_too_old",
             "degraded": True,
             "hint": (
-                f"Running {running_version} < min_core {min_core}. "
-                f"Snapshot/docs may list {path} but this instance likely lacks it. "
-                f"Fallback: {meta.get('fallback') or 'upgrade AstrBot'}."
+                f"Running {running_version} is below the skill floor {min_core}. "
+                f"Upgrade the core first; {path} is only verified on >= {min_core}."
             ),
         }
 
@@ -433,9 +435,10 @@ def capabilities_report(
         "openapi_source": live_source or ("snapshot" if _load_snapshot_paths() else "none"),
         "snapshot_path_count": len(_load_snapshot_paths()),
         "degradation_policy": (
-            "If a feature is unsupported/unknown on older cores, tools return "
+            "An endpoint the instance does not expose returns "
             "error_kind=openapi_unsupported|core_version_too_old with fallback_* "
-            "instead of retrying blindly. install_path remains the portable path."
+            "instead of being retried blindly. A core below 4.30 is out of scope "
+            "for this skill: upgrade rather than fall back."
         ),
         "features": features,
     }

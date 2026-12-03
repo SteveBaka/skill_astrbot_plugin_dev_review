@@ -2,6 +2,29 @@
 
 > 为你的 AstrBot 创造更多可能。
 
+## ⛔ 硬性版本要求：AstrBot ≥ 4.30.0
+
+**本 Skill 及其 MCP 仅支持 AstrBot `4.30.0` 及以上版本。**
+
+| 项目 | 要求 |
+| --- | --- |
+| AstrBot 核心 | **`>=4.30.0,<5`**（低于此版本不再保证正确性，且不再提供兼容分支） |
+| Python 运行时 | **`>=3.12`**（AstrBot 4.30 起在 `main.py` 导入应用代码前强制检查，低版本直接 `SystemExit`） |
+| 生成的插件 | `metadata.yaml` 的 `astrbot_version` 一律写 **`">=4.30,<5"`** |
+
+**为什么不再兼容旧版**：4.30 做了大量调整，按旧版写法生成的插件在新核心上会直接报错或静默失效，包括但不限于——
+
+- Views 从「插件页」变为**四类 `target`**（`plugin_page` / `chat_message` / `chat_workbench` / `chat_workbench_with_launcher`），配套 `event.view_result()` 与 `@filter.ui_action`
+- 新增 `filter.button_action`，与 `filter.ui_action` **分属不同交互面**，混用即失效
+- 公开 import 路径迁移到 `astrbot.api` / `astrbot.api.agents` / `astrbot.api.util`
+- 回复语言 API 为 **`ctx.get_locale()`**（单数；4.30 官方 changelog 的 `get_locales()` 是笔误）
+- MCP 工具统一命名为 `mcp__<server>__<tool>`
+- 数据存储迁移为单向（对话/Agent/会话设置/token 用量），**降级会导致「对话消失」**
+
+**若你的核心低于 4.30**：请先升级 AstrBot（升级前备份 `data/` 与配置），再使用本 Skill。逐条说明见 [`references/astrbot-4.30-upgrade-notes.md`](./references/astrbot-4.30-upgrade-notes.md)。
+
+> 本 Skill 的 MCP 工具暴露名**不带 `astrbot_` 前缀**（`plugin_list` / `review_path` / `smoke_suite` …）。挂进 AstrBot 后由核心自动加 `mcp__<server>__` 命名空间，因此无需二次前缀。
+
 ```
 ⚠️ 本 Skill 为了做到更好的开发适配性，而采用了更多的权限（如： 通过 MCP 连接至 Astrbot openAPI ）。
 如果担心造成不可逆的破坏性修改，请尽量不要给 LLM 使用 MCP 的完整权限或不使用 MCP。
@@ -22,48 +45,53 @@ from astrbot.api.logger import logger
 from astrbot.api import logger
 ```
 
-本 Skill 内置 **31 条 import 校验表** 和 **41 个自动修复模式（FIX-00 ~ FIX-40）**，让 AI 生成代码时尽量杜绝以下常见问题：
+本 Skill 内置 **39 条 import 校验表** 和 **43 个自动修复模式（FIX-00 ~ FIX-43，无 FIX-41）**，其中 **29 条已接入静态审查器自动检测**，让 AI 生成代码时尽量杜绝以下常见问题：
 
 - **不存在的 API**：`on_keyword`/`on_full_match`/`on_regex` 从未存在于 AstrBot（已对 tag 源码/全部 changelog/PR 核验），需改用 `event_message_type` + Python 匹配
 - **适配器配置冲突**：官方 `register_platform_adapter` 会自动注入 `id`/`enable`，`default_config_tmpl` 里不要重复声明，也不要放 `_conf_schema.json`
 - **dataclass 可变默认值**：`parameters: dict = {...}` 必须改为 `field(default_factory=lambda: {...})`
 - **配置注入缺失**：`__init__` 必须声明 `config: AstrBotConfig` 参数
-- **依赖声明遗漏**：requirements.txt 交叉检查规则
+- **依赖声明遗漏**：`requirements.txt` 交叉检查规则
 - **main.py 膨胀**：模块拆分指南（`references/modular-split.md`）
-- **命令参数策略（H1-B）**：官方 typed 参合法（4.27.4 实测）；结构化用注解参数（`a:int`），自由文本用 `event.message_str` **并自行剥掉指令前缀**；禁止无类型自由文本参数
-- **ToolExecResult 兼容性**：Python 3.12 下直接返回 `str` 即可
+- **命令参数策略（H1-B）**：官方 typed 参合法（4.30.x 实测）；结构化用注解参数（`a:int`），自由文本用 `event.message_str` **并自行剥掉指令前缀**；禁止无类型自由文本参数
+- **ToolExecResult 兼容性**：Python 3.12 下 `ToolExecResult \| str` 联合类型不可调用，默认返回 `str`
 - **未使用 import / 死代码**：LLM 常生成不需要的 import 和未使用的变量
-- **StarTools 调用限制**：`get_data_dir()` 必须在 `Star` 子类中调用
+- **StarTools 调用限制**：`get_data_dir()` 不传参时靠调用栈推断插件名，只有 `Star` 上下文里能用；显式传 `get_data_dir(plugin_name=...)` 则没有这个限制
 - **持久化路径合规（FIX-39）**：插件自有缓存/ID/状态必须落在 `data/plugin_data/<plugin_name>/`，禁止 `get_astrbot_data_path()` 根下裸文件（市场 LLM Guard 会拒审，真实案例：flowbot 适配器 wxid 缓存）
 - **命名空间冲突**：`services/`、`handlers/` 等通用包名在多插件环境下会冲突
-- **插件与工具开关分离**（≥4.26.x）：插件启用 ≠ 每个 LLM Tool 启用
-- **卸载清 KV**（≥4.26.2）：卸载后插件 KV 会被清理
-- **插件市场 / 发布**（≥4.26.8）：[AstrBot Cloud](https://cloud.astrbot.app) 为新市场；发布 ZIP **≤16MB**
-- **配置 dict 默认值**（≥4.26.8）：核心为字典配置字段补默认值映射
-- **按插件日志级别**（≥4.27.0）：Dashboard / `PUT .../plugins/{id}/log-level`（4.26.8 源码即有，4.27.0 进入公开 OpenAPI）
+- **插件与工具开关分离**：插件启用 ≠ 每个 LLM Tool 启用
+- **卸载清 KV**：卸载后插件 KV 会被清理
+- **插件市场 / 发布**：[AstrBot Cloud](https://cloud.astrbot.app) 为市场发布入口；发布 ZIP **≤16MB**
+- **配置 dict 默认值**：核心为字典配置字段补默认值映射
+- **按插件日志级别**：Dashboard / `PUT /api/v1/plugins/{plugin_id}/log-level`
 
 ---
 
-> ## ⚠️ 开始之前：确认你的 AstrBot 版本
+> **⚠️ 开始之前：确认你的 AstrBot 版本**
 >
-> 本 Skill 的规则与示例以 **≥4.27.0** 为目标（skill 生成插件的 `astrbot_version` 默认 **`">=4.27,<5"`**）。官方文档教学示例仍常见 `">=4.16,<5"`（生态地板）——**不要**把该宽松范围写进使用 skill 4.27+ 契约的脚手架。**动手生成插件前**：
+> 本 Skill 的规则与示例以 **≥4.30.0** 为目标（skill 生成插件的 `astrbot_version` 默认 **`">=4.30,<5"`**）。官方文档教学示例仍常见 `">=4.16,<5"`（生态地板）——**不要**把该宽松范围写进使用 skill 4.30+ 契约的脚手架。**动手生成插件前**：
 >
 > 1. **先向用户确认**其 AstrBot 实际版本（`Dashboard 设置 → 关于` 或 `astrbot --version`）。
-> 2. **新版（≥4.27.0）**：按 Skill 当前规则与示例写即可。
-> 3. **用户核心较旧**：确认后**收窄 API 使用**并写入相匹配的 `astrbot_version`，或升级核心；**不要**在 skill 新契约插件上假装 `">=4.16"` 可载入。4.28 适配完成且模板依赖 4.28-only API 后，再把脚手架默认升到 `">=4.28,<5"`。
+> 2. **新版（≥4.30.0）**：按 Skill 当前规则与示例写即可。
+> 3. **用户核心较旧**：确认后**收窄 API 使用**并写入相匹配的 `astrbot_version`，或升级核心；**不要**在 skill 新契约插件上假装 `">=4.16"` 可载入。
 > 4. 版本不确定时，先问，不要默认假设新版。
 >
-> ### 4.29 变化速查（模型据此区分版本，勿凭印象）
+> **4.30 变化速查**（模型据此区分版本，勿凭印象）
 >
-> | 领域 | 4.28 及以下 | **4.29+** |
+> | 领域 | 4.29 及以下 | **4.30+** |
 > |---|---|---|
-> | 插件页面入口 | `pages/` + `window.AstrBotPluginPage` | **`views/` + `window.AstrBotPluginView`**（`pages/`、`AstrBotPluginPage` 仍是别名） |
-> | 视图元数据 i18n 键 | `pages.<page_name>` | **`views.<view_name>`**（`pages` 为别名，两者互通） |
-> | 视图静态资源 | 服务端重写 URL + `asset_token` 查询 | **路径令牌 `/api/v1/plugins/<id>/views/<view>/_t/<token>/`**；旧 `/api/plugin/page/content/...?asset_token=` **已移除** |
-> | OpenAPI 路径数 | 163（本 skill 快照基线） | **170**：+4 条 views 端点、+5 条 chat 分块上传；−2 条 page 资源端点 |
-> | 插件安装 | `plugins/install/upload` 单次 multipart | **不变**（分块上传只用于聊天附件，与安装无关） |
+> | Python 运行时 | 3.10/3.11 仍可启动 | **启动即拒绝 `<3.12`**（`main.py` 在导入应用代码前 `SystemExit`） |
+> | 视图 target | 单一「插件页」概念 | **四类 `target`**：`plugin_page` / `chat_message` / `chat_workbench` / `chat_workbench_with_launcher` |
+> | 卡片交互 | 无 | **`event.view_result(data=, name=, text=, title=)`** 创建/更新卡片；`@filter.ui_action` 处理视图动作 |
+> | 按钮 vs 视图 | 仅按钮 | **`filter.button_action`（ButtonInteraction）/ `filter.ui_action`（UIInteraction）二者分开** |
+> | `metadata.yaml` | `name`/`author`/`version`/`views` 别名 | **+ `category`、`links`、`contributors`**；`views:` 走 `ViewSpec` 校验（`extra="forbid"`） |
+> | 回复语言 | 无 API | **`ctx.get_locale(umo)`**（单数！changelog 的 `get_locales()` 是笔误），读 `platform_settings.locale` |
+> | 推荐 import | `astrbot.core.agent.tool` 等私有路径 | **`astrbot.api` / `astrbot.api.agents` / `astrbot.api.util`**（私有路径仍可用） |
+> | MCP 工具名 | 原名 | **`mcp__<server>__<tool>`**，用户需重配权限/启停 |
+> | OpenAPI 路径数 | **171**（4.29.4） | **175**：−5 / +9（`/sessions*`、`/subagents/*` 移除；`/agent-configs*`、`/chat/views*`、`/sessions/overrides` 新增） |
+> | 数据迁移 | — | **单向**：对话/Agent/会话设置/token 用量均迁移，降级会导致「对话消失」 |
 >
-> 依据：`webui/plugin-views.md`（4.29+ 主文档）、`webui/plugin-pages.md`（≤4.28 + 迁移表）、`mcp/openapi_drift_baseline.json`（逐条 PR 与旧核心说明）。**`_page.json` 从未存在过**，别生成它。
+> 依据：`webui/plugin-views.md`（4.30+ 主文档）、`references/astrbot-4.30-upgrade-notes.md`（逐条升级说明）、`webui/plugin-pages.md`（≤4.28 + 迁移表）、`mcp/openapi_drift_baseline.json`（已随快照升到 4.30 清空）。**`_page.json` 从未存在过**，别生成它。
 
 ---
 
@@ -72,16 +100,16 @@ from astrbot.api import logger
 内置 MCP 服务器把 Skill 从「文档 + 规则」升级为**可运行的开发助手**：
 
 - **文档 / 审核工具（6）**：`get_skill_info` / `list_docs` / `get_doc` / `search_docs` / `validate_import` / `get_review_checklist` —— 无需 AstrBot，始终可用
-- **AstrBot Runtime 工具（24）**：P0 读取 → P1 管理（含 per-plugin log-level）→ P2 安装/卸载 → P2+ 脚手架与静态审查 → P2.5 开发档案 → P3 WebChat smoke → P3+ smoke 复合套件
+- **AstrBot Runtime 工具（35，另 3 个日志桥按需注册）**：P0 读取 → P1 管理（含 per-plugin log-level）→ P2 安装/卸载 → P2+ 脚手架与静态审查 → P2.5 开发档案 → P3 WebChat smoke → P3+ smoke 复合套件
 
 **推荐开发闭环**：
 
 ```
-astrbot_scaffold_plugin（契约脚手架，error=0 不变量）
-  → astrbot_review_path（静态审查，修完 error）
-  → astrbot_plugin_install_path（失败自动附 FIX 诊断）
+scaffold_plugin（契约脚手架，error=0 不变量）
+  → review_path（静态审查，修完 error）
+  → plugin_install_path（失败自动附 FIX 诊断）
   → 用户在 Dashboard 配置（启用 / plugin_set / _conf_schema）
-  → astrbot_smoke_suite（自动生成用例冒烟）
+  → smoke_suite（自动生成用例冒烟）
 ```
 
 权威安装与工具说明见 `mcp/SETUP.md`；`README` 仅给 Kilo / `kilo.jsonc` 速查模板。
@@ -109,7 +137,7 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
         "ASTRBOT_BASE_URL": "http://192.168.x.x:6185",
 
         // Dashboard API Key（默认请求头 X-API-Key；勿提交仓库）
-        // 推荐权限（≥4.27.0）：plugin + config + provider + chat
+        // 推荐权限：plugin + config + provider + chat
         // 说明：config 不再默认勾选；插件 config 端点属于 plugin scope（非 config）；
         // 仅 admin 操作需 config:edit_admin / chat:admin 子权限（本 MCP 默认不需要）
         "ASTRBOT_TOKEN": "your-api-key",
@@ -188,7 +216,7 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 - `args` 指向 **`mcp/run.py`**（不是 server.py）：首次被拉起时自动建 `.venv` + 装依赖，之后直跑 `server.py`；若容器系统 Python 已自带 `mcp` 依赖，则**连 venv 都省了**。
 - `ASTRBOT_BASE_URL` 填 `127.0.0.1:6185`（同实例自调，不走网络）。
 
-**API Key 权限（≥4.27.0，Dashboard → 设置 → API Key → scopes）**
+**API Key 权限（Dashboard → 设置 → API Key → scopes）**
 - **推荐勾选：`plugin` + `config` + `provider` + `chat`**
 - `plugin`：插件管理 + 插件 config 读写（`/plugins/{id}/config*` 属 plugin scope，不是 `config`）
 - `config`：配置档案（`config_profiles_brief` / `ensure_plugin_dev_skill`）
@@ -199,7 +227,7 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 **3) 测试连接**
 - 首次「测试连接」约 30–60s（建 venv / 装依赖），之后秒过。
-- 连接成功后，AstrBot 的 LLM 可直接调用本 Skill 的 **6 个文档工具 + 24 个 runtime 工具**。
+- 连接成功后，AstrBot 的 LLM 可直接调用本 Skill 的 **6 个文档工具 + 35 个 runtime 工具**（另 3 个日志桥工具在设置 `ASTRBOT_LOG_MCP_URL` 后注册）。
 
 **4) 失败排查（快速）**
 | 现象 | 处理 |
@@ -238,9 +266,9 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 | 阶段 | 功能 | 代表工具 | 依赖 |
 |------|------|----------|------|
 | Docs | 文档检索、import 校验、审核清单 | `get_doc` / `validate_import` / … | 无需 AstrBot |
-| P0 | 连通探测、插件列表/失败/详情 | `astrbot_runtime_info` / `list` / `failed` / `get` | BASE_URL + Token |
+| P0 | 连通探测、插件列表/失败/详情 | `runtime_info` / `list` / `failed` / `get` | BASE_URL + Token |
 | P1 | 读改配置、启停、重载 | `config_get/set` / `set_enabled` / `reload` | + MUTATIONS（写） |
-| P1+ | 按插件日志级别（v4.27.0） | `log_level_get`（只读）/ `log_level_set`（mutations） | plugin scope；`config` 不涉 |
+| P1+ | 按插件日志级别 | `log_level_get`（只读）/ `log_level_set`（mutations） | plugin scope；`config` 不涉 |
 | P2 | 本地 ZIP 安装、安全卸载 | `install_path` / `pack_preview` / `uninstall` | + MUTATIONS；卸载默认保留配置/数据 |
 | P2+ | **契约脚手架**：8 类型 + adapter 框架，error=0 不变量 | `scaffold_plugin` | 纯本地，无需 AstrBot |
 | P2+ | **AST 静态审查器**：FIX 规则代码化，发现项直链 auto-fix-guide | `review_path`（profile=plugin\|adapter） | 纯本地，无需 AstrBot |
@@ -255,14 +283,14 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 | 接口 | scope | 门禁 |
 |---|---|---|
-| `DELETE /api/v1/chat/sessions/{id}` | `chat` | `creator == 认证身份`（API Key 身份是 `api_key:<key_id>`，故**删不掉** Dashboard 用户的会话） |
+| `DELETE /api/v1/chat/sessions/{session_id}` | `chat` | `creator == 认证身份`（API Key 身份是 `api_key:<key_id>`，故**删不掉** Dashboard 用户的会话） |
 | `GET/DELETE /api/v1/conversations/{cid}` | `data` | **无 creator 校验**，`user_id` 由调用方提供 |
 
 因此「会话行删不掉」与「用户可见对话能删」可以同时成立。本 MCP 据此设计：
 
 - 所有 smoke 复用**同一条**会话 `mcp-smoke-<owner>`，不再累积
 - **自动清理（默认开启）**：`smoke_suite(auto_cleanup=true)` 在跑完后——**包括中途失败、提前返回、插件未启用等所有出口**——清理本次会话，**并顺带排空该 owner 遗留的旧 `mcp-smoke-*`**（崩溃/中断留下的痕迹）。于是反复 smoke 是**自净的闭环**，而不是缓慢堆积
-- 删除分三步：先试 `chat/sessions/{id}`；被拒则 `GET /conversations` 查出真实 `cid`，再 `DELETE /conversations/{cid}`；**最后重新列表复验**（该接口对不存在的 cid 也返回 200，不复验会误报成功）
+- 删除分三步：先试 `chat/sessions/{session_id}`；被拒则 `GET /conversations` 查出真实 `cid`，再 `DELETE /conversations/{cid}`；**最后重新列表复验**（该接口对不存在的 cid 也返回 200，不复验会误报成功）
 - **删除属写操作**，需 `ASTRBOT_ALLOW_MUTATIONS=true`；未开启时报告 `cleanup.skipped=mutations_disabled` 并给出提示，**不影响 smoke 判定结果**——只读环境不会因为探测而突然开始删东西
 - **硬边界**：只有 `mcp-smoke-*` 会话会进入 `data` scope 删除；真实用户对话永不触碰
 - `auto_cleanup=false` 可保留会话以便手工排查
@@ -271,10 +299,10 @@ cd mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 ### 日志桥接（可选）—— 读取 AstrBot 运行日志
 
-AstrBot 的公开 OpenAPI **没有** API Key 可用的日志接口（`/logs/history`、`/logs/live` 需 dashboard-only 的 `system` 域）。如需读取运行日志，可**可选地**加装配套插件 **`astrbot_plugin_mcp_logs_bridge`**（源码：`script/astrbot_plugin_mcp_logs_bridge/`）：它在 AstrBot 进程内宿主一个 MCP SSE 服务器，直接读共享的进程内 `LogBroker`（与 Dashboard `/logs/history` 同源，最近 500 条），经 `astrbot_logs_history` / `astrbot_logs_tail` / `astrbot_logs_search` 三个只读工具同步返回。
+AstrBot 的公开 OpenAPI **没有** API Key 可用的日志接口（`/logs/history`、`/logs/live` 需 dashboard-only 的 `system` 域）。如需读取运行日志，可**可选地**加装配套插件 **`astrbot_plugin_mcp_logs_bridge`**（源码：`script/astrbot_plugin_mcp_logs_bridge/`）：它在 AstrBot 进程内宿主一个 MCP SSE 服务器，直接读共享的进程内 `LogBroker`（与 Dashboard `/logs/history` 同源，最近 500 条），经 `logs_history` / `logs_tail` / `logs_search` 三个只读工具同步返回。
 
 > **对 agent 的要求 —— 与其它插件事项同一套 MCP 逻辑处理，主打「未启用不调用」：**
-> 1. 该插件属于**普通 AstrBot 插件**，其安装 / 启用 / 配置 / 重载 / 失败诊断一律走既有 MCP 流程（`astrbot_plugin_install_path` → 启用 → Dashboard 配置 → `astrbot_plugin_failed` 排查），与处理其它插件完全一致，**没有特殊捷径**。
+> 1. 该插件属于**普通 AstrBot 插件**，其安装 / 启用 / 配置 / 重载 / 失败诊断一律走既有 MCP 流程（`plugin_install_path` → 启用 → Dashboard 配置 → `plugin_failed` 排查），与处理其它插件完全一致，**没有特殊捷径**。
 > 2. **未启用不调用**：MCP 宿主机**未设置 `ASTRBOT_LOG_MCP_URL`** 时，`astrbot_logs_*` 工具**不注册、不产生任何连接尝试**（`ASTRBOT_BASE_URL` 不会隐式启用）；工具不可用时不得猜测或绕过，直接按 `not_configured` 提示给出接线指引。
 > 3. **鉴权一致**：`ASTRBOT_LOG_MCP_TOKEN`（可选）作为 `X-MCP-Token` 发送，须与插件侧 `auth_token` 配置（或 AstrBot 内同名环境变量）**完全相同**；令牌缺失/不匹配时端点返回 401，视为连接失败处理，不做降级。
 > 4. 只读、仅返回日志文本（含 ANSI 颜色码）；不读取插件/AstrBot 配置或秘密；不需要 system 域权限。
@@ -283,7 +311,7 @@ AstrBot 的公开 OpenAPI **没有** API Key 可用的日志接口（`/logs/hist
 
 | 环境变量 | 默认 | 作用 |
 |----------|------|------|
-| `ASTRBOT_LOG_MCP_URL` | 空 | **必须显式设置**才启用日志桥（如 `http://<astrbot>:6185/api/v1/plugins/extensions/astrbot_plugin_mcp_logs_bridge/sse`）；未设置 ⇒ 工具不注册、不调用 |
+| `ASTRBOT_LOG_MCP_URL` | 空 | **必须显式设置**才启用日志桥（如 `http://<astrbot>:6185/api/v1/plugins/extensions/astrbot_plugin_mcp_logs_bridge/sse`；`/sse` 与 `/messages` 是**插件自己注册**的路由，官方 OpenAPI 只声明了通配的 `/plugins/extensions/{plugin_path}` 代理，所以在 spec 里搜不到它们属于正常）；未设置 ⇒ 工具不注册、不调用 |
 | `ASTRBOT_LOG_MCP_TOKEN` | 空 | 双向共享令牌（`X-MCP-Token`），须与插件 `auth_token`（或 AstrBot 内 env）相同 |
 | `ASTRBOT_LOG_MCP_TIMEOUT` | `15` | 单次日志读取超时（秒） |
 
@@ -296,7 +324,7 @@ AstrBot 的公开 OpenAPI **没有** API Key 可用的日志接口（`/logs/hist
 | `log_file_path` | 空 | 可选：日志文件路径兜底（留空用内存 LogBroker 缓存） |
 | `history_limit` / `search_limit` | `200` | `logs_history` / `logs_search` 单次返回上限 |
 
-**功能一览**：`astrbot_logs_history(limit/level/keyword/category)` · `astrbot_logs_tail(lines/level)` · `astrbot_logs_search(keyword/level/limit)` —— 均依赖 `ASTRBOT_LOG_MCP_URL`；结果含 `source: broker|file`。
+**功能一览**：`logs_history(limit/level/keyword/category)` · `logs_tail(lines/level)` · `logs_search(keyword/level/limit)` —— 均依赖 `ASTRBOT_LOG_MCP_URL`；结果含 `source: broker|file`。
 
 ---
 
@@ -306,7 +334,7 @@ AstrBot 的公开 OpenAPI **没有** API Key 可用的日志接口（`/logs/hist
 flowchart TD
     A[Step 0: 理解意图] --> B{确认插件名与作者}
     B -- 未确认 --> B
-    B -- 确认 --> C[确认 AstrBot 版本<br/>新版≥4.27.0 / 旧版按用户版本]
+    B -- 确认 --> C[确认 AstrBot 版本<br/>低于 4.30 则先提示升级]
     C --> D[Step 0.5: 读官方必读文档<br/>plugin-new + simple + listen-message-event<br/>+ import 表 §1 + FIX-00/02 + 一个类型示例]
     D --> E[Step 1: 选择插件类型<br/>可选多类型组合]
     E --> F[Step 1.5: 按类型读官方文档]
@@ -360,7 +388,7 @@ LLM 工具 + 钩子:   AI 调用工具 + 钩子注入上下文
 | 规则 | 说明 |
 |------|------|
 | 身份门禁 | 脚手架前必须确认插件名 `astrbot_plugin_*` 与作者，未确认不得创建目录 |
-| **版本确认** | skill 脚手架默认 `astrbot_version: ">=4.27,<5"`（硬载入闸）；官方教学示例可为 `>=4.16,<5`；4.28 破坏性适配后再升 `>=4.28,<5` |
+| **版本确认** | skill 脚手架默认 `astrbot_version: ">=4.30,<5"`（硬载入闸，隐含 Python ≥3.12）；官方教学示例可为 `>=4.16,<5` |
 | 官方文档优先 | 以 `star/plugin-new.md` + `star/guides/*` 为准；**禁止**旧 `plugin.md` 当权威 |
 | 两阶段审查 | 首次输出：Phase A 运行时全文校对；功能完成/用户审核：Phase B 全文准确·安全·完整 |
 | 高风险操作 | git commit/push/force、大规模改写已运行代码、批量删除 — 须用户明确允许 |
@@ -368,15 +396,15 @@ LLM 工具 + 钩子:   AI 调用工具 + 钩子注入上下文
 | 本地安装/更新 | 方案 A：ZIP → `install/upload` → enable → reload → failed；**优先重传**；`success≠源码已替换`（同 version 可能陈旧）→ 抬 version 或 `force_refresh=true`（卸载**保留**配置/数据后重装） |
 | 开发测试配置 | 专用档案 `plugin_dev_skill`（基于 default，用户自选 Provider，只开当前插件）；Dashboard WebChat 主测；MCP 自动对话默认关闭 |
 | 配置隐私 | 禁止擅自读取插件/AstrBot 配置；装后仅提示前往 Dashboard；用户点名参数才可查；`config_get(redact=false)` 仅编辑时用 |
-| 插件与工具开关分离 | ≥4.26.x 插件启用 ≠ 每个 LLM Tool 启用 |
-| 卸载与 KV | ≥4.26.2 卸载会清理插件 KV |
+| 插件与工具开关分离 | 插件启用 ≠ 每个 LLM Tool 启用 |
+| 卸载与 KV | 卸载会清理插件 KV |
 | 插件发布 | Cloud 市场 + ZIP ≤16MB；metadata 完整；打包排除与 MCP `zip_pack` 一致；**上架前清 FIX-39**（持久化路径），否则 LLM Guard 自动安全审查会拒 |
-| 配置 schema dict | ≥4.26.8 核心映射 dict 默认值；仍避免可变默认共享陷阱 |
-| 插件日志级别 | ≥4.27.0 可按插件设置 DEBUG/INFO/… 或跟随全局 |
+| 配置 schema dict | 核心映射 dict 默认值；仍避免可变默认共享陷阱 |
+| 插件日志级别 | 可按插件设置 DEBUG/INFO/… 或跟随全局 |
 | docstring | 所有 `@filter.command` 必须有 docstring |
 | 参数策略 H1-B | 结构化→注解 typed 参；自由文本→message_str 剥指令前缀；禁 untyped 自由文本参 |
 | command_group | 必须用函数模式 `def math(): pass`，不能用 class |
-| Tool 返回值 | `Tool.call()` 必须返回 `str`，不要用 `ToolExecResult` |
+| Tool 返回值 | `call()` 默认返回 `str`；仅在需要 `image_url` 时显式 import 并返回 `ToolExecResult` |
 | dataclass 字段 | dict/list 字段必须用 `field(default_factory=...)`，不能直接写字面量 |
 | 不存在的 API | `on_keyword`/`on_full_match`/`on_regex` 从未存在（tag/日志/PR 三重核验），用 `event_message_type` 替代 |
 | 配置读取 | `__init__` 需接收 `config: AstrBotConfig` 并赋值 `self.config = config` |
@@ -384,7 +412,7 @@ LLM 工具 + 钩子:   AI 调用工具 + 钩子注入上下文
 | 代码清理 | 审核前移除未使用 import、死代码、重复定义 |
 | 网络库 | 必须用 `aiohttp`/`httpx`（异步），不能用 `requests` |
 | 数据存储 | 持久化数据存 `data/plugin_data/<plugin_name>/`（`StarTools.get_data_dir()`），不存插件目录，**禁止**数据根目录裸文件（FIX-39） |
-| StarTools | `get_data_dir()` 必须在 `Star` 子类中调用，不能在 Service 类中直接调用 |
+| StarTools | `get_data_dir()` 不传参时靠调用栈推断插件名，只在 `Star` 上下文可用；Service/适配器里用 `get_data_dir(plugin_name=...)` 显式传名 |
 | 命名空间 | 使用 `services/` 等通用包名时，main.py 顶部加 `sys.path.insert(0, os.path.dirname(__file__))` |
 | 插件命名 | `astrbot_plugin_` 前缀，小写，无空格 |
 | 适配器配置 | 只用 `register_platform_adapter` 的 `default_config_tmpl` + `config_metadata`；**禁** `_conf_schema.json`；tmpl 勿重复 `id`/`enable` |
@@ -435,7 +463,7 @@ LLM 工具 + 钩子:   AI 调用工具 + 钩子注入上下文
 cd mcp && .venv/bin/pytest tests/
 ```
 
-**180 个用例**，无需 AstrBot 实例（conftest 自动清空 `ASTRBOT_*` env，永不误触真实服务）。覆盖：ZIP 打包排除/命名规则（以 `plugin-types/type2-session-waiter` 真实示例插件为 fixture）、env 安全开关解析、SSE 解析与固定会话策略（httpx MockTransport）、鉴权头与"HTTP 200 错误信封"识别、失败分类签名、静态审查规则（示例插件须零 error）、smoke 用例生成与判定、scaffold 全类型 error=0 不变量、错误指纹脱敏与 FIX 提案校验、import 表单源。
+**320 个用例**，无需 AstrBot 实例（conftest 自动清空 `ASTRBOT_*` env，永不误触真实服务）。覆盖：ZIP 打包排除/命名规则（以 `plugin-types/type2-session-waiter` 真实示例插件为 fixture）、env 安全开关解析、SSE 解析与固定会话策略（httpx MockTransport）、鉴权头与"HTTP 200 错误信封"识别、失败分类签名、静态审查规则（示例插件须零 error）、smoke 用例生成与判定、scaffold 全类型 error=0 不变量、错误指纹脱敏与 FIX 提案校验、import 表单源。
 
 ### OpenAPI 契约漂移检测
 
@@ -447,9 +475,9 @@ cd mcp && .venv/bin/pytest tests/
 ./mcp/.venv/bin/python mcp/scripts/check_openapi_drift.py --no-baseline # 忽略已接受基线，看原始差异
 ```
 
-数据源为官方 [`docs.astrbot.app/openapi.json`](https://docs.astrbot.app/scalar.html)（ETag 增量检测，未变化时 304 秒回）。脚本自动扫描 `mcp/runtime/` 中实际使用的 28 条端点，退出码：`0` 无**新增**漂移 / `1` **runtime 所用端点受影响**（先修 runtime 再信任工具）/ `2` 漂移但不涉及 runtime / `3` 快照缺失、抓取失败或解释器版本不符。**每次 AstrBot 发新版后建议跑一次**。
+数据源为官方 [`docs.astrbot.app/openapi.json`](https://docs.astrbot.app/scalar.html)（ETag 增量检测，未变化时 304 秒回）。脚本自动扫描 `mcp/runtime/` 中实际使用的 **31 条**端点，退出码：`0` 无**新增**漂移 / `1` **runtime 所用端点受影响**（先修 runtime 再信任工具）/ `2` 漂移但不涉及 runtime / `3` 快照缺失、抓取失败或解释器版本不符。**每次 AstrBot 发新版后建议跑一次**。
 
-为兼容"旧版 AstrBot + 新版 skill"，本地快照刻意停留在较旧的基线，因此对 live 会长期存在同一批差异。已知差异登记在 [`mcp/openapi_drift_baseline.json`](mcp/openapi_drift_baseline.json)（逐条带 PR 引用与旧核心说明），脚本按基线过滤后**只报新增**；基线中已不再出现的条目会提示为 STALE 以便 `--update` 后清理。
+快照当前为 **175 条**（与 `master` 零差异），`mcp/openapi_drift_baseline.json` 为空。每条 accepted drift 都应附 PR 引用，脚本过滤后**只报新增**；基线中已消失的条目会提示 STALE 以便 `--update` 后清理。
 
 ### 错误指纹回测 → 反哺 auto-fix-guide
 
@@ -475,9 +503,15 @@ python3 mcp/scripts/error_kb.py --store mcp/.error_kb.json propose \
 
 ## 版本要求
 
-- **AstrBot**：skill 生成契约与脚手架默认 **`astrbot_version: ">=4.27,<5"`**（H1-B / api.web / notes 已在生产 **4.27.4 与 4.28.1** 验证）。官方教学范围 `>=4.16,<5` 仅适用于**未使用** skill 4.27+ 契约的极简插件。**4.28.x UI**：Agent Runner 配置在各 **profile**（非独立 provider 页）；日志/对话在 **Data & Logs**。仅当模板依赖 4.28-only API 时，再将默认升至 `">=4.28,<5"` 并重跑 smoke。（v4.27.5 仅修首次密码显示；v4.28.0 配置结构+WebUI 重构；v4.28.1 `/reset`≡`/new` 等修复）
-- Python：工具链 **≥3.10**；官方文档侧倾向 **3.12**（推荐）
-- OpenAPI：浏览 [Scalar](https://docs.astrbot.app/scalar.html)；机器可读 [openapi.json](https://docs.astrbot.app/openapi.json)。本地可用 `mcp/scripts/check_openapi_drift.py` 与快照 diff（**已验证 4.26.8 与当前 145 paths 无路径漂移**；`PUT .../log-level` 已在核心源码但**尚未**进入公开 openapi.json）
+| 项目 | 要求 |
+| --- | --- |
+| AstrBot 核心 | `>=4.30.0,<5` |
+| Python 运行时 | `>=3.12`（AstrBot 4.30 起启动即强制） |
+| 工具链 Python | `>=3.10`，推荐 3.12 |
+| OpenAPI 快照 | **175 条**，与 `master` 零差异；漂移由 `check_openapi_drift.py` 与 CI 双重拦截 |
+
+完整的 4.29 → 4.30 破坏性变更见开篇「⛔ 硬性版本要求」；逐条说明见
+[`references/astrbot-4.30-upgrade-notes.md`](./references/astrbot-4.30-upgrade-notes.md)。
 
 ---
 
@@ -489,7 +523,7 @@ skill_astrbot_plugin_dev_review/
 ├── SKILL.md                              # 主入口（英文），含 Mandatory Rules + Workflow
 ├── AGENTS.md                             # Skill 体系标识（AI 自动识别入口）
 ├── README.md                             # 本文件（中文）
-├── LICENSE                               # MIT 授权
+├── LICENSE                               # AGPL-3.0（与 AstrBot 本体一致）
 ├── plugin-development-workflow.md        # 9 步开发流程
 │
 ├── design_standards/                     # 架构与设计
@@ -520,7 +554,7 @@ skill_astrbot_plugin_dev_review/
 │   ├── subagents.md                      # 子智能体 Handoff
 │   ├── official-tools.md                 # 官方内置工具列表
 │   ├── sandbox.md                        # 沙盒运行时 API
-│   ├── agent-runner.md                   # Agent Runner (v4.7.0+)
+│   ├── agent-runner.md                   # Agent Runner + run_turn / AgentRun
 │   ├── context-compression.md            # 上下文压缩参数
 │   ├── persona-control.md                # 人格管理 CRUD
 │   └── register-skill.md                 # Skill 注册
@@ -532,10 +566,12 @@ skill_astrbot_plugin_dev_review/
 │   └── plugin-i18n.md                    # 插件国际化
 │
 ├── webui/                                # WebUI
-│   ├── plugin-views.md                   # 可视化视图 views/ — AstrBot >=4.29（主）
-│   └── plugin-pages.md                   # 页面 pages/ — 4.25.3~4.28.x（含迁移表）
+│   ├── plugin-views.md                   # 可视化视图 views/ — 4.30+ 主文档
+│   └── plugin-pages.md                   # 遗留 pages/ → views 迁移卡
 │
 ├── references/                           # 参考文档
+│   ├── astrbot-4.30-upgrade-notes.md     # 4.29 → 4.30 破坏性变更逐条
+│   ├── astrbot-4.30.1-upgrade-notes.md   # 4.30.1 增量（安装版本闸 / JWT 未启用）
 │   ├── core-concepts.md                  # 核心 API 清单
 │   ├── best-practices.md                 # 最佳实践
 │   ├── conf-schema.md                    # 配置 Schema 参考
@@ -547,7 +583,7 @@ skill_astrbot_plugin_dev_review/
 │   ├── metadata-validation.md            # 结构校验（含 requirements.txt 交叉检查）
 │   ├── main-file-checklist.md            # main.py 检查（import 表由 contracts.py 维护）
 │   ├── general-file-checklist.md         # 通用代码审查
-│   └── auto-fix-guide.md                 # 40 个修复模式（FIX-00 ~ FIX-39）
+│   └── auto-fix-guide.md                 # 43 个修复模式（FIX-00 ~ FIX-43，无 41）
 │
 ├── plugin-types/                         # 插件类型示例（6 种 + script/ 基础模板）
 │   ├── README.md                         # 类型选择指南 + 决策树
@@ -587,7 +623,7 @@ skill_astrbot_plugin_dev_review/
     │   ├── tools_profile.py              # P2.5 plugin_dev_skill 档案 / Provider 清单
     │   ├── tools_chat.py                 # P3 WebChat smoke（固定会话）+ 会话清理
     │   └── tools_logs.py                 # P1（可选）日志桥中继：astrbot_logs_*（MCP 客户端→插件 SSE，未设 ASTRBOT_LOG_MCP_URL 不注册）
-    ├── tests/                            # 单元测试（226 用例，无需 AstrBot 实例）
+    ├── tests/                            # 单元测试（320 用例，无需 AstrBot 实例）
     │   ├── conftest.py                   # 自动清空 ASTRBOT_* env（永不误触真实实例）
     │   ├── test_zip_pack.py              # 打包排除/命名规则（type2 示例插件作 fixture）
     │   ├── test_config.py                # env 解析与安全开关默认值
@@ -600,9 +636,14 @@ skill_astrbot_plugin_dev_review/
     │   ├── test_scaffold_plugin.py       # scaffold 全类型 error=0 不变量
     │   ├── test_error_fingerprint.py     # 脱敏 / store / FIX 提案校验
     │   ├── test_contracts_import_table.py # import 表单源（docs MCP validate_import）
+    │   ├── test_contract_drift.py        # 契约漂移（装饰器/过滤器 vs 上游 tag）
+    │   ├── test_openapi_caps.py          # 端点能力判定与降级语义
+    │   ├── test_log_level.py             # per-plugin log-level 工具
+    │   ├── test_run_launcher.py          # mcp/run.py 自举启动器
     │   ├── test_tools_logs.py            # 日志桥启用门禁 / 鉴权头 / 结果扁平化
     │   └── test_register_log_gate.py     # ASTRBOT_LOG_MCP_URL 未设置 ⇒ logs_* 不注册
     └── scripts/
+        ├── check_contract_drift.py       # 契约漂移检测（装饰器/过滤器 vs 上游 tag）
         ├── check_openapi_drift.py        # OpenAPI 契约漂移检测（对比线上 spec）
         └── error_kb.py                   # 错误指纹 record/report/propose
 
@@ -618,7 +659,7 @@ script/
 
 ## 相关链接
 
-- [AstrBot 仓库](https://github.com/AstrBotDevs/AstrBot) · [v4.26.8 发布说明](https://github.com/AstrBotDevs/AstrBot/releases/tag/v4.26.8)
+- [AstrBot 仓库](https://github.com/AstrBotDevs/AstrBot) 
 - [AstrBot 开发文档](https://docs.astrbot.app/dev/) · [从这里开始](https://docs.astrbot.app/dev/star/plugin-new.html) · [发布插件](https://docs.astrbot.app/dev/star/plugin-publish.html)
 - [AstrBot Cloud 插件市场](https://cloud.astrbot.app) · [发布页](https://cloud.astrbot.app/publish)
 - [HTTP API (Scalar)](https://docs.astrbot.app/scalar.html)

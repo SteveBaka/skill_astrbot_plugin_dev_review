@@ -59,12 +59,18 @@ def register_runtime_tools(mcp: Any) -> None:
     """
     Attach P0+P1+P2 runtime tools to `mcp` (FastMCP).
 
-    Tool names are prefixed with astrbot_ to avoid colliding with docs tools.
+    Exposed MCP tool names carry NO `astrbot_` prefix (4.30 alignment): the
+    `mcp__<server>__<tool>` wrapper AstrBot applies already namespaces them, so a
+    second prefix is redundant and eats into the 64-char budget. Python function
+    names keep the prefix for grep-ability; only the wire name is short.
+
+    Example: `astrbot_plugin_list()` registers as `plugin_list`, which a mounted
+    AstrBot surfaces as `mcp__skill-astrbot-plugin__plugin_list` (38 chars).
     """
 
     # ── P0 read ────────────────────────────────────────────────
 
-    @mcp.tool()
+    @mcp.tool(name="runtime_info")
     def astrbot_runtime_info(probe: bool = True) -> str:
         """
         [RUNTIME P0] Show AstrBot runtime env (no secrets) and optionally probe OpenAPI.
@@ -74,7 +80,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_impl").astrbot_runtime_info(probe=probe)
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_list")
     def astrbot_plugin_list(
         include_reserved: bool = True,
         enabled: str = "",
@@ -92,7 +98,7 @@ def register_runtime_tools(mcp: Any) -> None:
             en = False
         return _m("tools_impl").astrbot_plugin_list(include_reserved=include_reserved, enabled=en)
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_failed")
     def astrbot_plugin_failed() -> str:
         """
         [RUNTIME P0] List failed plugins and load errors (GET /api/v1/plugins/failed).
@@ -101,7 +107,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_impl").astrbot_plugin_failed()
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_get")
     def astrbot_plugin_get(plugin_id: str) -> str:
         """
         [RUNTIME P0] Get one plugin's details (GET /api/v1/plugins/{plugin_id}).
@@ -112,7 +118,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     # ── P1 manage ──────────────────────────────────────────────
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_config_get")
     def astrbot_plugin_config_get(plugin_id: str, redact: bool = True) -> str:
         """
         [RUNTIME P1] Get plugin configuration (GET .../config). Read-only.
@@ -128,14 +134,14 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_manage").astrbot_plugin_config_get(plugin_id=plugin_id, redact=redact)
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_config_schema")
     def astrbot_plugin_config_schema(plugin_id: str) -> str:
         """
         [RUNTIME P1] Get plugin config schema (GET .../config/schema). Read-only.
         """
         return _m("tools_manage").astrbot_plugin_config_schema(plugin_id=plugin_id)
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_config_set")
     def astrbot_plugin_config_set(plugin_id: str, config_json: str) -> str:
         """
         [RUNTIME P1] Save plugin configuration (PUT .../config). Requires mutations.
@@ -147,7 +153,7 @@ def register_runtime_tools(mcp: Any) -> None:
             plugin_id=plugin_id, config_json=config_json
         )
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_set_enabled")
     def astrbot_plugin_set_enabled(plugin_id: str, enabled: bool) -> str:
         """
         [RUNTIME P1] Enable or disable a plugin (PATCH .../enabled). Requires mutations.
@@ -156,7 +162,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_manage").astrbot_plugin_set_enabled(plugin_id=plugin_id, enabled=enabled)
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_reload")
     def astrbot_plugin_reload(plugin_id: str, failed: bool = False) -> str:
         """
         [RUNTIME P1] Reload a plugin. Requires mutations.
@@ -171,22 +177,22 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_manage").astrbot_plugin_reload(plugin_id=plugin_id, failed=failed)
 
-    # ── P1 per-plugin log level (v4.27.0 public API) ───────────
+    # ── P1 per-plugin log level ───────────
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_log_level_get")
     def astrbot_plugin_log_level_get(plugin_id: str) -> str:
         """
-        [RUNTIME P1] Get per-plugin log level (read-only, v4.27.0).
+        [RUNTIME P1] Get per-plugin log level (read-only).
 
         Returns only {plugin_id, log_level}; log_level null = follow global.
         Does NOT dump the full config (may contain secrets). Needs `plugin` scope.
         """
         return _m("tools_manage").astrbot_plugin_log_level_get(plugin_id=plugin_id)
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_log_level_set")
     def astrbot_plugin_log_level_set(plugin_id: str, level: str, confirm: bool = False) -> str:
         """
-        [RUNTIME P1] Set per-plugin log level via PUT .../log-level (v4.27.0).
+        [RUNTIME P1] Set per-plugin log level via PUT .../log-level.
 
         level: DEBUG | INFO | WARNING | ERROR | CRITICAL, or "" / "none" / "global"
         / "null" to follow the global level. Needs ASTRBOT_ALLOW_MUTATIONS=true.
@@ -199,7 +205,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     # ── P1 version compatibility probe (official gate, read-only) ──
 
-    @mcp.tool()
+    @mcp.tool(name="version_check")
     def astrbot_version_check(
         spec: str = "",
         plugin_dir: str = "",
@@ -222,7 +228,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     # ── P2 lifecycle (uninstall safety) ────────────────────────
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_uninstall")
     def astrbot_plugin_uninstall(
         plugin_id: str,
         confirm_uninstall: bool = False,
@@ -256,7 +262,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     # ── P2 install (Scheme A: zip + upload) ────────────────────
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_pack_preview")
     def astrbot_plugin_pack_preview(path: str) -> str:
         """
         [RUNTIME P2] Dry-run pack local plugin dir to ZIP stats (no upload).
@@ -266,7 +272,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_install").astrbot_plugin_pack_preview(path=path)
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_install_path")
     def astrbot_plugin_install_path(
         path: str,
         enable: bool = True,
@@ -315,7 +321,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     # ── P2+ OpenAPI extras (degradable on older cores) ─────────
 
-    @mcp.tool()
+    @mcp.tool(name="openapi_capabilities")
     def astrbot_openapi_capabilities(use_live: bool = True) -> str:
         """
         [RUNTIME P2+] Report which newer OpenAPI plugin features this AstrBot supports.
@@ -326,7 +332,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_openapi").astrbot_openapi_capabilities(use_live=use_live)
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_install_url")
     def astrbot_plugin_install_url(
         url: str,
         enable: bool = True,
@@ -344,7 +350,7 @@ def register_runtime_tools(mcp: Any) -> None:
             url=url, enable=enable, reload=reload, confirm=confirm
         )
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_install_git")
     def astrbot_plugin_install_git(
         url: str,
         ref: str = "",
@@ -362,7 +368,7 @@ def register_runtime_tools(mcp: Any) -> None:
             url=url, ref=ref, enable=enable, reload=reload, confirm=confirm
         )
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_update")
     def astrbot_plugin_update(plugin_id: str, confirm: bool = False) -> str:
         """
         [RUNTIME P2+] Marketplace/source update (POST /plugins/{plugin_id}/update).
@@ -373,7 +379,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_openapi").astrbot_plugin_update(plugin_id=plugin_id, confirm=confirm)
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_changelog")
     def astrbot_plugin_changelog(plugin_id: str = "") -> str:
         """
         [RUNTIME P2+] Read plugin changelog (per-plugin or market aggregate).
@@ -382,7 +388,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_openapi").astrbot_plugin_changelog(plugin_id=plugin_id)
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_validate_repo")
     def astrbot_plugin_validate_repo(repo: str) -> str:
         """
         [RUNTIME P2+] Validate plugin repository (POST /plugins/validate/repo).
@@ -393,7 +399,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     # ── P2.5 plugin_dev_skill + privacy-safe hints ─────────────
 
-    @mcp.tool()
+    @mcp.tool(name="plugin_failed_remove")
     def astrbot_plugin_failed_remove(
         plugin_id: str,
         confirm: bool = False,
@@ -405,7 +411,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         [RUNTIME P2] Remove a FAILED-plugin record (DELETE .../plugins/failed/{id}).
 
-        The ONLY API that clears a stale failed entry (v4.27.0). Plugins present
+        The ONLY API that clears a stale failed entry. Plugins present
         only in the failed list block all normal mutations (generic '插件操作失败')
         and can't be removed via uninstall or force_refresh — remove the failed
         record first, then re-install. Needs mutations + confirm. Config/data are
@@ -420,7 +426,7 @@ def register_runtime_tools(mcp: Any) -> None:
             confirm_delete_data=confirm_delete_data,
         )
 
-    @mcp.tool()
+    @mcp.tool(name="providers_brief")
     def astrbot_providers_brief() -> str:
         """
         [RUNTIME P2.5] List providers (id/name only) for user to pick default_provider_id.
@@ -429,7 +435,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_profile").astrbot_providers_brief()
 
-    @mcp.tool()
+    @mcp.tool(name="config_profiles_brief")
     def astrbot_config_profiles_brief() -> str:
         """
         [RUNTIME P2.5] List config profile names/ids only (no full config bodies).
@@ -438,7 +444,7 @@ def register_runtime_tools(mcp: Any) -> None:
         """
         return _m("tools_profile").astrbot_config_profiles_brief()
 
-    @mcp.tool()
+    @mcp.tool(name="post_install_hints")
     def astrbot_post_install_hints(plugin_id: str, plugin_type: str = "") -> str:
         """
         [RUNTIME P2.5] Dashboard checklist after install (no config API reads).
@@ -450,7 +456,7 @@ def register_runtime_tools(mcp: Any) -> None:
             plugin_id=plugin_id, plugin_type=plugin_type
         )
 
-    @mcp.tool()
+    @mcp.tool(name="ensure_plugin_dev_skill")
     def astrbot_ensure_plugin_dev_skill(
         plugin_id: str,
         provider_id: str,
@@ -484,7 +490,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     # ── P3 chat probe (opt-in SSE smoke) ───────────────────────
 
-    @mcp.tool()
+    @mcp.tool(name="chat_sessions_brief")
     def astrbot_chat_sessions_brief(
         username: str = "",
         page: int = 1,
@@ -500,7 +506,7 @@ def register_runtime_tools(mcp: Any) -> None:
             username=username, page=page, page_size=page_size
         )
 
-    @mcp.tool()
+    @mcp.tool(name="chat_probe")
     def astrbot_chat_probe(
         message: str,
         confirm_probe: bool = False,
@@ -556,7 +562,7 @@ def register_runtime_tools(mcp: Any) -> None:
             auto_cleanup=auto_cleanup,
         )
 
-    @mcp.tool()
+    @mcp.tool(name="chat_sessions_cleanup")
     def astrbot_chat_sessions_cleanup(
         session_ids: str = "",
         username: str = "",
@@ -595,7 +601,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     # ── P2+ scaffold (contracts + review invariant) ────────────
 
-    @mcp.tool()
+    @mcp.tool(name="scaffold_plugin")
     def astrbot_scaffold_plugin(
         name: str,
         author: str,
@@ -645,7 +651,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     # ── P2+ static reviewer (no AstrBot needed) ────────────────
 
-    @mcp.tool()
+    @mcp.tool(name="review_path")
     def astrbot_review_path(path: str, profile: str = "plugin") -> str:
         """
         [RUNTIME P2+] AST static review of a local plugin or adapter dir.
@@ -659,7 +665,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     # ── P3+ smoke suite (composite) ────────────────────────────
 
-    @mcp.tool()
+    @mcp.tool(name="smoke_suite")
     def astrbot_smoke_suite(
         plugin_id: str,
         confirm: bool = False,
@@ -713,7 +719,7 @@ def register_runtime_tools(mcp: Any) -> None:
 
     if os.environ.get("ASTRBOT_LOG_MCP_URL"):
 
-        @mcp.tool()
+        @mcp.tool(name="logs_history")
         async def astrbot_logs_history(
             limit: int = 100,
             level: str = "",
@@ -734,7 +740,7 @@ def register_runtime_tools(mcp: Any) -> None:
                 limit=limit, level=level, keyword=keyword, category=category
             )
 
-        @mcp.tool()
+        @mcp.tool(name="logs_tail")
         async def astrbot_logs_tail(lines: int = 50, level: str = "", source: str = "auto") -> str:
             """
             [RUNTIME P1] Tail last N AstrBot log lines via MCP (read-only).
@@ -745,7 +751,7 @@ def register_runtime_tools(mcp: Any) -> None:
             """
             return await _m("tools_logs").astrbot_logs_tail(lines=lines, level=level, source=source)
 
-        @mcp.tool()
+        @mcp.tool(name="logs_search")
         async def astrbot_logs_search(
             keyword: str,
             level: str = "",

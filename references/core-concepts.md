@@ -13,7 +13,7 @@ See `messages/events.md`, `agent/hooks.md`
 - `@filter.permission_type(type)`: Permission check (`ADMIN`, `MEMBER`)
 - `@filter.regex(pattern)`: Regex match
 - `@filter.llm_tool(name)`: Register as AI tool (see `agent/tools.md`)
-- `@filter.on_full_match(...)` / `@filter.on_prefix(...)` / `@filter.on_keyword(...)` / `@filter.on_regex(...)`: Text matching
+- `@filter.regex(pattern)`: Regex match — the only text-regex decorator. `on_keyword` / `on_full_match` / `on_prefix` / `on_regex` **never existed** in AstrBot (see FIX-21); for prefix/full-match/keyword matching use `@filter.event_message_type(...)` + Python string comparison on `event.message_str`
 - `@filter.on_llm_request()` / `@filter.on_llm_response()`: LLM hooks (see `agent/hooks.md`)
 - `@session_waiter(timeout, record_history_chains)`: Wait for user input (see `references/plugin-patterns.md` Pattern 3)
 
@@ -96,7 +96,10 @@ class MyPlugin(Star):
 See `agent/tools.md`
 
 ```python
-from astrbot.core.agent.tool import FunctionTool, ToolExecResult
+# 4.30+ public path
+from astrbot.api import FunctionTool, ToolExecResult
+# <=4.29 (or if you must stay private-compatible):
+# from astrbot.core.agent.tool import FunctionTool, ToolExecResult
 ```
 
 Registration: `self.context.add_llm_tools(MyTool())`

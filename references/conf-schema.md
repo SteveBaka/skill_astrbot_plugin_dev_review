@@ -18,9 +18,9 @@ AstrBot uses schemas for automatic configuration parsing and WebUI visualization
 | `invisible` | bool | Whether hidden |
 | `secret` | bool | **Mask in Dashboard** for `string` / string `list` (API keys, tokens, passwords). UI-only mask — value stays plaintext in config file. Plugins must not log/echo secrets. **AstrBot ≥4.28 (#9824)** also masks sensitive profile fields by default. |
 
-> **≥4.29.1 notes for plugin authors**: `labels`, `subtitles`, and `slider` are documented schema fields. `labels`/`subtitles` follow the WebUI language when translated in `.astrbot-plugin/i18n/<locale>.json` (official `plugin-config.md` + `plugin-i18n.md` at 4.29.1; `slider` documented by #10289). `options` are stored values — translate `labels`, never `options`. `subtitles`/`labels` fall back to the schema value when a locale lacks them. All three are additive: older cores ignore the keys.
+> **≥4.29.1 notes for plugin authors**: `labels`, `subtitles`, and `slider` are documented schema fields. `labels`/`subtitles` follow the WebUI language when translated in `.astrbot-plugin/i18n/<locale>.json` (official `plugin-config.md` + `plugin-i18n.md` at 4.29.1; `slider` documented by #10289). `options` are stored values — translate `labels`, never `options`. `subtitles`/`labels` fall back to the schema value when a locale lacks them. All three are additive: a core that does not know them ignores the keys.
 >
-> **≥4.28 notes for plugin authors**: official `plugin-config.md` (v4.28.1) documents `secret`, `file`, `dict` (`template_schema`), `template_list` (`display_item` / `hide_hint_in_list`). Internal `_special` values such as `select_agent_runner_provider:*` / `select_plugin_set` may change — **do not use** in third-party plugins. `dict` user-defined content is preserved on config save (#9958).
+> **Schema field notes**: official `plugin-config.md` documents `secret`, `file`, `dict` (`template_schema`), `template_list` (`display_item` / `hide_hint_in_list`). Internal `_special` values such as `select_agent_runner_provider:*` / `select_plugin_set` may change — **do not use** in third-party plugins. `dict` user-defined content is preserved on config save (#9958).
 
 
 ## Type Examples
@@ -78,7 +78,37 @@ AstrBot uses schemas for automatic configuration parsing and WebUI visualization
 }
 ```
 
-### template_list (repeated configuration groups, v4.10.4+)
+### object (nested configuration group, collapsible since 4.30)
+
+Child fields go in `items`. Since **4.30** (`#11067`) an object group can start collapsed
+with `collapsed: true`; the user clicks the title to expand it. **The outermost
+configuration object cannot be collapsed** — the flag only applies to nested groups.
+
+```json
+{
+  "advanced": {
+    "type": "object",
+    "description": "高级设置",
+    "collapsed": true,
+    "items": {
+      "timeout": {
+        "type": "int",
+        "description": "超时（秒）",
+        "default": 30
+      },
+      "retries": {
+        "type": "int",
+        "description": "重试次数",
+        "default": 3
+      }
+    }
+  }
+}
+```
+
+Use it to keep the common path short when a plugin has many rarely-touched options.
+
+### template_list (repeated configuration groups)
 
 ```json
 {
@@ -98,7 +128,7 @@ AstrBot uses schemas for automatic configuration parsing and WebUI visualization
 }
 ```
 
-### file (file upload, v4.13.0+)
+### file (file upload)
 
 ```json
 {

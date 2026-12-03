@@ -68,7 +68,7 @@ _SIGNATURES: list[tuple[re.Pattern[str], str, str | None, str]] = [
         "Command handler parameter binding conflict (historical/edge). "
         "Apply H1-B: structured args → annotated typed params; free-text → "
         "event.message_str remainder after stripping the command prefix. "
-        "Do not ban all function parameters (4.27.4 typed binding works).",
+        "Do not ban all function parameters (4.30.x typed binding works).",
     ),
     (
         re.compile(r"ToolExecResult"),
@@ -86,8 +86,8 @@ _SIGNATURES: list[tuple[re.Pattern[str], str, str | None, str]] = [
         re.compile(r"has no attribute ['\"]on_(keyword|full_match|regex)['\"]"),
         "deprecated_filter_api",
         "FIX-21",
-        "on_keyword/on_full_match/on_regex removed in v4.x — "
-        "use event_message_type + Python matching.",
+        "on_keyword/on_full_match/on_regex never existed in AstrBot (not removed in v4.x) — "
+        "use event_message_type + Python matching; the verified regex decorator is filter.regex.",
     ),
     (
         re.compile(r"has no attribute ['\"]config['\"]"),

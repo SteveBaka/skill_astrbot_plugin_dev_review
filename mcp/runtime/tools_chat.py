@@ -1,6 +1,10 @@
 # [RUNTIME P3] WebChat smoke / chat_probe (opt-in, SSE-aware).
 """
-POST /api/v1/chat — verified LAN behavior (2026-07):
+POST /api/v1/chat — verified LAN behavior (2026-07).
+Implemented in `astrbot/dashboard/api/open_api.py` (`OpenApiChatRequest`), but absent
+from both the published spec and `openspec/openapi-v1.yaml` — this endpoint is the
+documented spec gap. `/chat/threads/{id}/messages` is NOT a substitute (side thread,
+requires `parent_message_id`).
 
   Required:
     - API key with **chat** scope
@@ -54,7 +58,7 @@ DEFAULT_EVENT_LIMIT = 40
 SMOKE_SESSION_PREFIX = "mcp-smoke-"
 
 # AstrBot builds an API-key caller's auth identity as f"{API_KEY_USERNAME_PREFIX}{key_id}"
-# (core: astrbot/core/workspace.py). DELETE /chat/sessions/{id} requires
+# (core: astrbot/core/workspace.py). DELETE /chat/sessions/{session_id} requires
 # session.creator == that identity, so a smoke session is auto-deletable only when it was
 # created under this exact owner string.
 API_KEY_OWNER_PREFIX = "api_key:"
@@ -120,9 +124,7 @@ def _list_smoke_conversations(
                 continue
             sid = umo.rsplit("!", 1)[-1]
             if sid in wanted and item.get("cid"):
-                found.setdefault(sid, []).append(
-                    {"cid": str(item["cid"]), "user_id": umo}
-                )
+                found.setdefault(sid, []).append({"cid": str(item["cid"]), "user_id": umo})
         pagination = (payload or {}).get("pagination") or {}
         if page >= int(pagination.get("total_pages") or 1):
             break
@@ -136,7 +138,7 @@ def _delete_smoke_conversations(
 ) -> dict[str, Any]:
     """Remove the user-visible conversation(s) of smoke sessions via the `data` scope.
 
-    `DELETE /api/v1/chat/sessions/{id}` is creator-gated, so an API key can never
+    `DELETE /api/v1/chat/sessions/{session_id}` is creator-gated, so an API key can never
     remove a session owned by a WebChat username. The conversation endpoints differ:
     they take `user_id`/`cid` as parameters and need only the `data` scope
     (astrbot/dashboard/api/conversations.py), which is what the Dashboard itself uses.
@@ -291,7 +293,7 @@ def _dumps(obj: Any) -> str:
 def _cleanup_policy(client: AstrBotClient, owner: str, sid: str) -> dict[str, Any]:
     """Report whether this smoke session can be auto-deleted by the same API key.
 
-    Verified server-side rule: DELETE /chat/sessions/{id} rejects unless
+    Verified server-side rule: DELETE /chat/sessions/{session_id} rejects unless
     ``session.creator == auth identity``, and an API key's identity is
     ``api_key:<key_id>``. A session is therefore auto-deletable only when it was
     created under that exact owner string — never assume, because a wrong owner
@@ -395,7 +397,9 @@ def cleanup_smoke_workspace(
 
     Returns a compact, JSON-safe report; never raises.
     """
-    found: set[str] = set(s for s in (extra_session_ids or []) if s.startswith(SMOKE_SESSION_PREFIX))
+    found: set[str] = set(
+        s for s in (extra_session_ids or []) if s.startswith(SMOKE_SESSION_PREFIX)
+    )
 
     listed = _fetch_webchat_session_ids(client, owner, page_size=100)
     stale_discovered: list[str] = []
@@ -626,6 +630,7 @@ def astrbot_chat_probe(
     components). Use "/plugin_help" as a minimal discovery probe when unsure;
     never hardcode other plugins' commands like "/ttsinfo".
     """
+
     def _finish(result: dict) -> str:
         """Attach cleanup policy, optionally perform auto-cleanup, then serialise.
 
@@ -635,9 +640,7 @@ def astrbot_chat_probe(
         probe_client = AstrBotClient(load_config())
         auto_report = None
         if auto_cleanup:
-            auto_report = cleanup_smoke_workspace(
-                probe_client, user, extra_session_ids=[sid]
-            )
+            auto_report = cleanup_smoke_workspace(probe_client, user, extra_session_ids=[sid])
         _attach_cleanup(result, probe_client, user, sid, session_id_ignored, auto_report)
         return _dumps(result)
 
@@ -725,6 +728,10 @@ def astrbot_chat_probe(
 
     client = AstrBotClient(cfg)
     t0 = time.time()
+    # `POST /api/v1/chat` exists in open_api.py (`OpenApiChatRequest`) but is missing
+    # from the published AND repo openapi.json — a spec coverage gap, not an absent
+    # endpoint. Keep it: `/chat/threads/{id}/messages` is the ChatUI side-thread
+    # entry and rejects a plain session id ("Thread ... not found").
     # Hard overall cap — see _smoke_deadline for why it is bounded and client-safe.
     result = client.post(
         "/api/v1/chat",
@@ -1107,9 +1114,7 @@ def astrbot_chat_sessions_cleanup(
         if failed:
             out["per_id_failed"] = failed
     conversation_done = bool(conversation_result and conversation_result.get("deleted"))
-    conversation_absent = bool(
-        conversation_result and conversation_result.get("already_absent")
-    )
+    conversation_absent = bool(conversation_result and conversation_result.get("already_absent"))
     if conversation_absent:
         # Nothing left to delete: the conversation was already gone (e.g. a previous
         # run cleaned it). The session row may still exist, so report it as retained

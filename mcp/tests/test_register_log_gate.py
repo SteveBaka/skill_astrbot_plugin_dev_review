@@ -16,15 +16,15 @@ class _FakeMCP:
     def __init__(self) -> None:
         self.tools: dict[str, object] = {}
 
-    def tool(self):
+    def tool(self, name: str | None = None):
         def decorator(func):
-            self.tools[func.__name__] = func
+            self.tools[name or func.__name__] = func
             return func
 
         return decorator
 
 
-LOG_TOOL_NAMES = ("astrbot_logs_history", "astrbot_logs_tail", "astrbot_logs_search")
+LOG_TOOL_NAMES = ("logs_history", "logs_tail", "logs_search")
 
 
 def test_log_tools_not_registered_without_url(monkeypatch):
@@ -58,5 +58,5 @@ def test_non_log_tools_always_registered(monkeypatch):
     monkeypatch.delenv("ASTRBOT_LOG_MCP_URL", raising=False)
     mcp = _FakeMCP()
     register.register_runtime_tools(mcp)
-    assert "astrbot_plugin_list" in mcp.tools
-    assert "astrbot_runtime_info" in mcp.tools
+    assert "plugin_list" in mcp.tools
+    assert "runtime_info" in mcp.tools

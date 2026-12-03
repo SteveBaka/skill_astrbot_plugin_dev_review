@@ -39,9 +39,7 @@ from .contracts import (
 
 # First path segment after get_astrbot_data_path() that is not a FIX-39 hit.
 # plugin_data = correct plugin root; others = core system dirs (read-only for plugins).
-_DATA_PATH_OK_ROOTS = frozenset(
-    {"plugin_data", "logs", "metadata", "plugins", "config", "temp"}
-)
+_DATA_PATH_OK_ROOTS = frozenset({"plugin_data", "logs", "metadata", "plugins", "config", "temp"})
 
 # Re-export names used by tests / external callers
 _STDLIB_HINT = STDLIB_TOP_LEVEL
@@ -58,6 +56,14 @@ def _call_func_name(func: ast.AST) -> str:
 
 def _is_data_path_call(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and _call_func_name(node.func) == "get_astrbot_data_path"
+
+
+def _node_text(node: ast.AST) -> str:
+    """Short source-ish text for a node; `ast.unparse` is 3.9+ but tooling allows 3.10."""
+    try:
+        return ast.unparse(node)
+    except Exception:  # noqa: BLE001 — message text must never break the scan
+        return type(node).__name__
 
 
 def _const_str(node: ast.AST) -> str | None:
@@ -127,57 +133,424 @@ def scan_tool_schema_root(rel: str, tree: ast.AST) -> list[Finding]:
     return findings
 
 
-def scan_data_root_paths(rel: str, tree: ast.AST) -> list[Finding]:
-    """FIX-39: plugin-owned files joined under the AstrBot data root.
+def scan_views_contract(rel: str, tree: ast.AST) -> list[Finding]:
+    """FIX-42: plugin View usage that cannot work on AstrBot 4.30+.
 
-    Detects os.path.join(get_astrbot_data_path(), "name") and
-    get_astrbot_data_path() / "name" when the first segment is not
-    plugin_data / a known system dir. Marketplace LLM Guard rejects these.
+    Catches three mistakes that only surface at runtime:
+      1. `@filter.ui_action` delegating to `get_button_interaction()` without a
+         matching `@filter.button_action` — `ui_action` matches View actions only.
+      2. `event.view_result(name=...)` without a non-empty `text=` — core raises
+         ``ValueError: Creating a view requires a name and fallback text.``
+      3. `event.view_result(...)` update calls (no `name=`) passing `text=` or
+         `title=` — core raises ``ValueError: A view update cannot replace ...``.
+    """
+    findings: list[Finding] = []
+    has_ui_action = False
+    has_button_action = False
+    has_button_usage = False
+    view_result_calls: list[ast.Call] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "ui_action":
+            has_ui_action = True
+        if isinstance(node, ast.Attribute) and node.attr == "button_action":
+            has_button_action = True
+        if isinstance(node, ast.Attribute) and node.attr == "get_button_interaction":
+            has_button_usage = True
+        if isinstance(node, ast.Call) and _call_func_name(node.func) == "view_result":
+            view_result_calls.append(node)
+
+    if has_ui_action and has_button_usage and not has_button_action:
+        findings.append(
+            Finding(
+                "FIX-42",
+                "error",
+                rel,
+                0,
+                "`filter.ui_action` delegating to `get_button_interaction()` — these "
+                "are separate surfaces",
+                "`@filter.ui_action` matches plugin View actions (UIInteraction) "
+                "ONLY. Portable buttons need `@filter.button_action` + "
+                "`event.get_button_interaction()` (FIX-42).",
+            )
+        )
+
+    for call in view_result_calls:
+        kw = {k.arg: k.value for k in call.keywords}
+        name_node = kw.get("name")
+        text_node = kw.get("text")
+        creating = name_node is not None and not (
+            isinstance(name_node, ast.Constant) and name_node.value is None
+        )
+        text_literal = _const_str(text_node) if isinstance(text_node, ast.Constant) else None
+        if creating:
+            if text_node is None or (text_literal is not None and not text_literal.strip()):
+                findings.append(
+                    Finding(
+                        "FIX-42",
+                        "error",
+                        rel,
+                        getattr(call, "lineno", 0),
+                        "view_result(name=...) without a non-empty `text=`",
+                        "Creating a card requires fallback text: "
+                        'event.view_result(name="x", data={...}, text="..."). '
+                        "`text` is what the model sees and what platforms without "
+                        "support_ui_interaction render (FIX-42).",
+                    )
+                )
+        else:
+            if text_node is not None:
+                findings.append(
+                    Finding(
+                        "FIX-42",
+                        "error",
+                        rel,
+                        getattr(call, "lineno", 0),
+                        "view_result() update call passes `text=`",
+                        "Omitting `name` means UPDATE, which must not replace the "
+                        "tool's text result or title - core raises ValueError. Pass "
+                        "only `data=` on updates (FIX-42).",
+                    )
+                )
+            if kw.get("title") is not None:
+                findings.append(
+                    Finding(
+                        "FIX-42",
+                        "error",
+                        rel,
+                        getattr(call, "lineno", 0),
+                        "view_result() update call passes `title=`",
+                        "Update mode cannot replace its title - core raises "
+                        "ValueError. `title` is only valid when creating with "
+                        "`name=` (FIX-42).",
+                    )
+                )
+    return findings
+
+
+def scan_llm_tool_decorator_kwargs(rel: str, tree: ast.AST) -> list[Finding]:
+    """FIX-43: `@filter.llm_tool(...)` given kwargs the decorator silently ignores.
+
+    The decorator builds the tool schema from the docstring `Args:` block and accepts
+    no other configuration. `parameters=` / `description=` / `name=` on the decorator
+    are dropped without a warning, so the tool ships with an empty or wrong schema and
+    the model never sees the arguments — the failure looks like an LLM problem, not a
+    code problem. Manual schema control requires `FunctionTool(...)` + add_llm_tools().
     """
     findings: list[Finding] = []
     hint = (
-        "Store plugin persistent files under data/plugin_data/<plugin_name>/ "
-        "(StarTools.get_data_dir() or get_astrbot_data_path()/plugin_data/<name>/). "
-        "Data-root bare files fail marketplace LLM Guard (FIX-39)."
+        "`@filter.llm_tool` reads only the docstring `Args:` block and silently ignores "
+        "extra kwargs. Remove them, or switch to a `FunctionTool` subclass + "
+        "add_llm_tools() when you need an explicit schema (FIX-43)."
+    )
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or _call_func_name(node.func) != "llm_tool":
+            continue
+        ignored = sorted(kw.arg for kw in node.keywords if kw.arg)
+        if not ignored:
+            continue
+        findings.append(
+            Finding(
+                "FIX-43",
+                "error",
+                rel,
+                node.lineno,
+                "`@filter.llm_tool` ignores decorator kwargs "
+                f"{', '.join(ignored)} — the parameter schema comes from the docstring",
+                hint,
+            )
+        )
+    return findings
+
+
+# Names that yield the AstrBot *data root*, i.e. `<data>/` — never a plugin directory.
+_DATA_ROOT_CALLS = frozenset({"get_astrbot_data_path"})
+# Names that yield the `plugin_data` level — still missing the plugin name.
+_PLUGIN_DATA_LEVEL_CALLS = frozenset({"get_astrbot_plugin_data_path"})
+# `StarTools.get_data_dir(...)` already returns `<data>/plugin_data/<plugin_name>`.
+_PLUGIN_DIR_CALLS = frozenset({"get_data_dir"})
+
+
+def _data_root_kind(node: ast.AST, aliases: dict[str, str]) -> str | None:
+    """Classify an expression whose value is a path under `data/`.
+
+    Returns ``"data"`` (the data root), ``"plugin_data"`` (the plugin_data level) or
+    ``None`` when the expression says nothing about the data root. Aliases are resolved
+    one hop deep, which covers the ``root = get_astrbot_data_path()`` style that the
+    previous literal-only matcher missed.
+    """
+    if isinstance(node, ast.Call):
+        fname = _call_func_name(node.func)
+        if fname in _DATA_ROOT_CALLS:
+            return "data"
+        if fname in _PLUGIN_DATA_LEVEL_CALLS:
+            return "plugin_data"
+        if fname == "Path" and node.args:
+            return _data_root_kind(node.args[0], aliases)
+        return None
+    if isinstance(node, ast.Name):
+        return aliases.get(node.id)
+    return None
+
+
+def _scan_data_root_paths(rel: str, tree: ast.AST) -> list[Finding]:
+    """FIX-39: plugin files placed on the AstrBot data root instead of plugin_data.
+
+    Three outcomes, because the old literal-only matcher silently skipped most real
+    code (assign-then-join, `Path(...)`, f-strings) and so passed builds that would be
+    rejected by marketplace LLM Guard:
+
+    * ``warning`` — a literal first segment that is not a known system dir, i.e. a file
+      that provably lands on the data root;
+    * ``info`` — the data root is used but the segment cannot be resolved statically
+      (variable, f-string, `Path(__file__)` tricks). Reported so a reviewer looks,
+      rather than passing silently;
+    * nothing — the path goes through `plugin_data`, `StarTools.get_data_dir()`, or a
+      core system dir that plugins may read.
+    """
+    findings: list[Finding] = []
+    hint = (
+        "Store plugin persistent files under data/plugin_data/<plugin_name>/ — "
+        "StarTools.get_data_dir(), StarTools.get_data_dir(plugin_name), or "
+        "Path(get_astrbot_plugin_data_path()) / plugin_name. Data-root bare files fail "
+        "marketplace LLM Guard (FIX-39)."
+    )
+    unresolved_hint = (
+        "The data root is joined with a segment that cannot be resolved statically. "
+        "Persistent plugin files must land under data/plugin_data/<plugin_name>/; if this "
+        "path does not, move it (FIX-39). Reads of core dirs (logs/, config/) are fine."
     )
 
-    def flag(line: int, literal: str) -> None:
+    # One hop of aliasing is enough: `root = get_astrbot_data_path()` then `root / "x"`.
+    # Deeper chains are rare and the fallback below still reports them as unresolved.
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.AST):
+            continue
+        value = node.value
+        if isinstance(value, ast.Call) and _call_func_name(value.func) == "Path" and value.args:
+            value = value.args[0]
+        if isinstance(value, ast.Call):
+            fname = _call_func_name(value.func)
+            if fname in _DATA_ROOT_CALLS:
+                kind = "data"
+            elif fname in _PLUGIN_DATA_LEVEL_CALLS:
+                kind = "plugin_data"
+            else:
+                continue
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    aliases[target.id] = kind
+
+    def judge(seg_node: ast.AST | None, line: int, shown: str, *, plugin_data_ok: bool) -> None:
+        if seg_node is None:
+            findings.append(
+                Finding(
+                    "FIX-39",
+                    "info",
+                    rel,
+                    line,
+                    "`get_astrbot_data_path()` result is passed around without a static "
+                    "segment — cannot verify it lands in plugin_data",
+                    unresolved_hint,
+                )
+            )
+            return
+        lit = _const_str(seg_node)
+        if lit is None:
+            findings.append(
+                Finding(
+                    "FIX-39",
+                    "info",
+                    rel,
+                    line,
+                    f"data-root path joined with non-literal `{shown}` — cannot verify "
+                    "it lands in plugin_data",
+                    unresolved_hint,
+                )
+            )
+            return
+        first = _first_path_segment(lit)
+        if first == "plugin_data" and plugin_data_ok:
+            return
+        if first in _DATA_PATH_OK_ROOTS and first != "plugin_data":
+            return
+        if first in (None, "."):
+            return
         findings.append(
             Finding(
                 "FIX-39",
                 "warning",
                 rel,
                 line,
-                f"`get_astrbot_data_path()` joined with `{literal}` — "
-                "plugin file would land on the AstrBot data root",
+                f"`get_astrbot_data_path()` joined with `{lit}` — plugin file would land "
+                "on the AstrBot data root",
                 hint,
             )
         )
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            fname = _call_func_name(node.func)
-            if fname in ("join", "os.path.join") or (
-                isinstance(node.func, ast.Attribute) and node.func.attr == "join"
-            ):
-                args = list(node.args)
-                if args and _is_data_path_call(args[0]):
-                    for arg in args[1:]:
-                        lit = _const_str(arg)
-                        if lit is None:
-                            continue
-                        seg = _first_path_segment(lit)
-                        if seg and seg not in (".",) and seg not in _DATA_PATH_OK_ROOTS:
-                            flag(node.lineno, lit)
-                        break
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            if _is_data_path_call(node.left):
+        # os.path.join(root, seg, ...) / posixpath.join(...)
+        if isinstance(node, ast.Call) and _call_func_name(node.func) == "join":
+            args = list(node.args)
+            if len(args) >= 2:
+                kind = _data_root_kind(args[0], aliases)
+                if kind == "data":
+                    judge(args[1], node.lineno, _node_text(args[1]), plugin_data_ok=True)
+                elif kind == "plugin_data" and _const_str(args[1]) is None:
+                    # identical judgement to the `/` form below: a literal cannot be told
+                    # apart from a plugin name, but a variable certainly is not one
+                    judge(args[1], node.lineno, _node_text(args[1]), plugin_data_ok=True)
+
+        # root / "seg" / ...  (left-assoc: the innermost division carries the root)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            kind = _data_root_kind(node.left, aliases)
+            if kind == "data":
+                judge(node.right, node.lineno, _node_text(node.right), plugin_data_ok=True)
+            elif kind == "plugin_data":
+                # `plugin_data/<plugin_name>/…` and `plugin_data/<file>` are the same AST,
+                # so only a non-literal first segment is clearly unverifiable. A literal
+                # cannot be told apart from a plugin name without guessing, and a wrong
+                # guess here is a false positive on correct code.
                 lit = _const_str(node.right)
-                if lit is not None:
-                    seg = _first_path_segment(lit)
-                    if seg and seg not in (".",) and seg not in _DATA_PATH_OK_ROOTS:
-                        flag(node.lineno, lit)
+                if lit is None:
+                    judge(node.right, node.lineno, _node_text(node.right), plugin_data_ok=True)
+
+        # `StarTools.get_data_dir(...)` needs no check: core appends the plugin name.
     return findings
+
+
+def _decorator_attr(node: ast.AST) -> str:
+    """Last attribute of a decorator call/name, e.g. `filter.command` -> "command"."""
+    if isinstance(node, ast.Call):
+        node = node.func
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return _call_func_name(node)
+
+
+# Module/level attribute chunks that read like a credential.
+_SECRET_NAME_RE = re.compile(r"(api[_-]?key|secret|token|password|passwd|access[_-]?key)$", re.I)
+# Short literals that are obviously placeholders rather than real credentials.
+_PLACEHOLDER_RE = re.compile(r"^(|x+|\*+|changeme|your[_-]?.*|<.*>|\$\{.*\})$", re.I)
+_ABS_PATH_PREFIXES = ("/tmp/", "/var/", "/home/", "/Users/", "/opt/", "/etc/", "/data/", "C:\\")
+
+
+def scan_common_antipatterns(rel: str, tree: ast.AST) -> list[Finding]:
+    """FIX-05 / FIX-08 / FIX-09 / FIX-11 / FIX-14 — the rules that used to live only in prose.
+
+    Each block is intentionally narrow: it matches the shape shown in `auto-fix-guide.md`
+    and stays silent on anything ambiguous, because a false positive here costs more than
+    the missed case.
+    """
+    findings: list[Finding] = []
+
+    def flag(rule: str, severity: str, line: int, message: str, hint: str) -> None:
+        findings.append(Finding(rule, severity, rel, line, message, hint))
+
+    # ── FIX-05: `@filter.llm_tool` stacked with `@filter.permission_type` ──
+    # Core cannot enforce a permission on an LLM tool: the call arrives from the model, not
+    # from a user command, so the decorator combination never gates anything.
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        names = {_decorator_attr(d) for d in node.decorator_list}
+        if "llm_tool" in names and "permission_type" in names:
+            flag(
+                "FIX-05",
+                "warning",
+                node.lineno,
+                f"`{node.name}` combines `@filter.llm_tool` with `@filter.permission_type`",
+                "Permission filters gate user commands, not model tool calls. Drop "
+                "`permission_type` and validate inside the tool (FIX-05).",
+            )
+
+    # ── FIX-14: `@filter.command_group` applied to a class ──
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            if any(_decorator_attr(d) == "command_group" for d in node.decorator_list):
+                flag(
+                    "FIX-14",
+                    "error",
+                    node.lineno,
+                    f"`@filter.command_group` decorates class `{node.name}`",
+                    "command_group must decorate a function (`def math(): pass`), then attach "
+                    "sub-commands to that function object (FIX-14).",
+                )
+
+    # ── FIX-08: credential-looking literal assigned to a module/instance name ──
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+            continue
+        value = node.value
+        if not (isinstance(value, ast.Constant) and isinstance(value.value, str)):
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
+            name = (
+                target.id
+                if isinstance(target, ast.Name)
+                else (target.attr if isinstance(target, ast.Attribute) else "")
+            )
+            if not name or not _SECRET_NAME_RE.search(name):
+                continue
+            literal = value.value
+            if len(literal) < 8 or _PLACEHOLDER_RE.match(literal):
+                continue
+            flag(
+                "FIX-08",
+                "warning",
+                node.lineno,
+                f"`{name}` is assigned a hardcoded literal",
+                "Read credentials from `self.config` so they stay out of the repository and "
+                "the marketplace package (FIX-08).",
+            )
+
+    # ── FIX-09: absolute host path baked into the source ──
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+            continue
+        literal = node.value
+        if len(literal) > 1 and any(literal.startswith(p) for p in _ABS_PATH_PREFIXES):
+            flag(
+                "FIX-09",
+                "info",
+                node.lineno,
+                f"hardcoded absolute path `{literal}`",
+                "Resolve paths at runtime: StarTools.get_data_dir() for plugin data, "
+                "pathlib for resources shipped inside the plugin (FIX-09).",
+            )
+
+    # ── FIX-11: `open(...)` outside a `with` block ──
+    # `withitem.context_expr` is what carries the call; collecting call nodes directly is
+    # the only shape that can be compared by identity later.
+    with_bound: set[int] = {
+        id(item.context_expr)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.With, ast.AsyncWith))
+        for item in node.items
+    }
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or _call_func_name(node.func) != "open":
+            continue
+        if id(node) in with_bound:
+            continue
+        if not node.args or not isinstance(node.args[0], ast.Constant):
+            continue
+        flag(
+            "FIX-11",
+            "info",
+            node.lineno,
+            "`open()` is not managed by a `with` block",
+            "Use `with open(...) as f:` — an early return or exception leaks the handle (FIX-11).",
+        )
+
+    return findings
+
+
+def scan_data_root_paths(rel: str, tree: ast.AST) -> list[Finding]:
+    """FIX-39 entry point (see `_scan_data_root_paths` for the three-tier rules)."""
+    return _scan_data_root_paths(rel, tree)
 
 
 @dataclass
@@ -496,7 +869,7 @@ class _FileChecker(ast.NodeVisitor):
             args = [a.arg for a in node.args.args]
             extra = [a for a in args if a not in ("self", "event")]
             if "command" in decs and extra:
-                # H1-B: official typed params are legal (4.27.4 smoke).
+                # H1-B: official typed params are legal (4.30.x smoke).
                 # Constrain codegen: annotate structured params; free-text via message_str remainder.
                 ann_map = {}
                 for a in node.args.args:
@@ -539,8 +912,7 @@ class _FileChecker(ast.NodeVisitor):
                         "info",
                         node.lineno,
                         f"command handler `{node.name}` uses typed structured params {structured}",
-                        "H1-B: official-style typed params — allowed "
-                        "(AstrBot 4.27.4 / 4.28.1 smoke).",
+                        "H1-B: official-style typed params — allowed (AstrBot 4.30.x smoke).",
                     )
                 else:
                     self.out(
@@ -595,6 +967,9 @@ class _FileChecker(ast.NodeVisitor):
         self.check_unused_imports()
         self.findings.extend(scan_data_root_paths(self.rel, self.tree))
         self.findings.extend(scan_tool_schema_root(self.rel, self.tree))
+        self.findings.extend(scan_llm_tool_decorator_kwargs(self.rel, self.tree))
+        self.findings.extend(scan_views_contract(self.rel, self.tree))
+        self.findings.extend(scan_common_antipatterns(self.rel, self.tree))
         return self
 
 

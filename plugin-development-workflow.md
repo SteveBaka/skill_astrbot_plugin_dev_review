@@ -38,10 +38,10 @@ desc: Short description.            # Short description — match user's languag
 version: v1.0.0                     # Version
 author: YourName                    # Author name
 repo: ""                            # Local/first scaffold: leave empty. Marketplace publish: set GitHub repo URL
-astrbot_version: ">=4.27,<5"        # Skill scaffold default (contracts on 4.27+); official docs examples may show ">=4.16,<5"
+astrbot_version: ">=4.30,<5"        # Skill scaffold default (contracts on 4.30+; implies Python >=3.12); official docs examples may show ">=4.16,<5"
 ```
 
-> **First-generation rules**: `display_name`, `desc`, `_conf_schema.json` descriptions/hints, and `README.md` should all use the same language as the user's input. `repo` may be left empty on local/first scaffold (AstrBot accepts it); set a valid GitHub URL before marketplace publish. `author` should use the user's name if provided. **`astrbot_version`**: skill default `">=4.27,<5"` — metadata is a hard load gate; do not claim 4.16 if the plugin uses skill 4.27+ contracts.
+> **First-generation rules**: `display_name`, `desc`, `_conf_schema.json` descriptions/hints, and `README.md` should all use the same language as the user's input. `repo` may be left empty on local/first scaffold (AstrBot accepts it); set a valid GitHub URL before marketplace publish. `author` should use the user's name if provided. **`astrbot_version`**: skill default `">=4.30,<5"` — metadata is a hard load gate; do not claim 4.16 if the plugin uses skill 4.30+ contracts. 4.30+ also requires **Python ≥3.12** at runtime.
 
 ## 3. Implementing the Plugin Class
 
@@ -216,13 +216,13 @@ aiohttp
 - When debugging message parsing, check `event.message_obj.message` and `event.message_obj.raw_message`
 - Test: command registration, default config values, permissions, reload/unload, platform component compatibility
 - **Runtime path**: AstrBot loads from its **plugin install directory**, not arbitrary worktrees — sync files or reinstall/reload after edits
-- **Local install** (≥4.26.3): core supports installing local plugins with source validation; ≥4.26.8 fixes upload hang
+- **Local install**: core supports installing local plugins with source validation; a later fix in the 4.26 line addressed upload hang
 - **True update**: `install_path` `success=true` does not guarantee new code on disk (same version). Bump `metadata.version`, or `force_refresh=true` / uninstall **keep config+data** then re-install — never wipe config/data unless user asks
-- If LLM tools never run: check WebUI tool enable/permission (separate from plugin enable, ≥4.26.x)
-- After unload: KV for the plugin may be cleared (≥4.26.2)
+- If LLM tools never run: check WebUI tool enable/permission (separate from plugin enable)
+- After unload: KV for the plugin may be cleared
 - **Publish**: AstrBot Cloud market; ZIP ≤16MB; see official plugin-publish guide
-- **Conf schema dict defaults**: mapped by core ≥4.26.8; still write explicit schema defaults
-- **Debug noise**: per-plugin log level in Dashboard / API ≥4.26.8
+- **Conf schema dict defaults**: mapped by core; still write explicit schema defaults
+- **Debug noise**: per-plugin log level in Dashboard / API
 
 ### Review gates (mandatory)
 

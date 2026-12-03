@@ -138,9 +138,7 @@ def test_stream_with_deadline_caps_an_endless_stream():
                 yield b'data: {"x": 1}\n\n'
                 _time.sleep(0.005)
 
-        return httpx.Response(
-            200, content=gen(), headers={"content-type": "text/event-stream"}
-        )
+        return httpx.Response(200, content=gen(), headers={"content-type": "text/event-stream"})
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as c:
         t0 = _time.monotonic()
@@ -167,9 +165,7 @@ def test_request_reports_truncation_as_stream_truncated(monkeypatch):
                 yield b'data: {"x": 1}\n\n'
                 _time.sleep(0.005)
 
-        return httpx.Response(
-            200, content=gen(), headers={"content-type": "text/event-stream"}
-        )
+        return httpx.Response(200, content=gen(), headers={"content-type": "text/event-stream"})
 
     real_client_cls = httpx.Client
     monkeypatch.setattr(

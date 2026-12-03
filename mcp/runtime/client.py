@@ -264,9 +264,7 @@ class AstrBotClient:
                 ok=result.ok,
                 status_code=result.status_code,
                 data=result.data,
-                error=(
-                    f"{result.error} | " if result.error else ""
-                )
+                error=(f"{result.error} | " if result.error else "")
                 + f"stream truncated at max_total_seconds={max_total_seconds}",
                 error_kind=result.error_kind or "stream_truncated",
                 url=result.url,
