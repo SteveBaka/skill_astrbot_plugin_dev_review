@@ -195,7 +195,8 @@ jobs:
           )
           if n != 1:
               raise SystemExit("could not locate `  version: \"...\"` in SKILL.md metadata")
-          path.write_text(new, encoding="utf-8", newline="\n")
+          with path.open("w", encoding="utf-8", newline="\n") as fh:
+              fh.write(new)
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
