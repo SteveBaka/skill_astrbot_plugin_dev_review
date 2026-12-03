@@ -1,15 +1,30 @@
 name: Skill Release
 
+# Release flow (one click):
+#   Actions → Skill Release → Run workflow → type the new version (e.g. 2.1.0)
+#   → the workflow bumps `SKILL.md` metadata.version, commits to the branch it ran
+#   from, creates `v<version>`, and publishes a GitHub release titled
+#   "<version> for AstrBot <verified core>".
+#
+# Package names stay ASCII (`skill_astrbot_plugin_dev_review-v2.1.0.zip`) so they survive
+# ordinary download tooling; the human-readable title is left free for the core line.
+# The tag itself never carries the AstrBot version: one skill version may be verified
+# against several cores, and a tag that embeds one of them can never be retried.
+
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Skill version to publish (PEP 440, e.g. 2.1.0)"
+        required: true
+        type: string
+      astrbot_core:
+        description: "AstrBot core line for the release title / notes (blank = from contracts)"
+        required: false
+        type: string
   push:
     tags:
       - "v*.*.*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Existing tag to publish (e.g. v2.1.0)"
-        required: true
-        type: string
 
 permissions:
   contents: write
@@ -42,20 +57,29 @@ jobs:
       - name: SKILL.md frontmatter parses
         run: |
           python - <<'PY'
-          import sys, yaml
+          import yaml
           text = open("SKILL.md", encoding="utf-8").read()
           assert text.startswith("---"), "SKILL.md must start with YAML frontmatter"
           end = text.index("\n---", 3)
           fm = yaml.safe_load(text[3:end])
           assert fm.get("name") == "skill_astrbot_plugin_dev_review", fm.get("name")
-          print("frontmatter ok:", fm["name"], sorted(fm["metadata"]))
+          assert fm.get("metadata", {}).get("version"), "metadata.version is required"
+          print("frontmatter ok:", fm["name"], fm["metadata"]["version"])
           PY
 
-      - name: Docs index covers every reference file
+      - name: Docs index resolves and covers every reference file
         run: |
           python - <<'PY'
           import json, pathlib, sys
           index = json.loads(pathlib.Path("mcp/docs_index.json").read_text(encoding="utf-8"))
+          dangling = []
+          for category, entries in index.items():
+              for doc_id in entries:
+                  rel = f"{doc_id}.md" if category == "__root__" else f"{category}/{doc_id}.md"
+                  if not pathlib.Path(rel).is_file():
+                      dangling.append(rel)
+          if dangling:
+              sys.exit(f"docs_index points at missing files: {sorted(dangling)}")
           listed = set(index.get("references", {}))
           on_disk = {p.stem for p in pathlib.Path("references").glob("*.md")}
           missing = sorted(on_disk - listed)
@@ -68,8 +92,32 @@ jobs:
     name: Build skill package
     needs: verify
     runs-on: ubuntu-latest
+    outputs:
+      skill_version: ${{ steps.meta.outputs.skill_version }}
+      core_line: ${{ steps.meta.outputs.core_line }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve version + core line
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CORE: ${{ inputs.astrbot_core }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            SKILL_VERSION="${INPUT_VERSION#v}"
+          else
+            SKILL_VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if [ -n "${INPUT_CORE:-}" ]; then
+            CORE="${INPUT_CORE}"
+          else
+            CORE=$(python -c 'import re,pathlib; src=pathlib.Path("mcp/runtime/contracts.py").read_text(encoding="utf-8"); m=re.search(r"SKILL_VALIDATED_CORES\s*=\s*\(([^)]*)\)", src); print(m.group(1).split(",")[-1].strip().strip("\"").strip() if m else "unknown")')
+          fi
+          echo "skill_version=${SKILL_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "core_line=${CORE}" >> "$GITHUB_OUTPUT"
+          echo "resolved: ${SKILL_VERSION} for AstrBot ${CORE}"
 
       - name: Assemble package tree
         run: |
@@ -98,15 +146,20 @@ jobs:
           fi
 
       - name: Archive
+        env:
+          SKILL_VERSION: ${{ steps.meta.outputs.skill_version }}
         run: |
+          set -euo pipefail
           cd dist
-          zip -r -q skill_astrbot_plugin_dev_review.zip skill_astrbot_plugin_dev_review
-          ls -lh skill_astrbot_plugin_dev_review.zip
+          NAME="skill_astrbot_plugin_dev_review-v${SKILL_VERSION}.zip"
+          zip -r -q "$NAME" skill_astrbot_plugin_dev_review
+          ls -lh "$NAME"
+          echo "ASSET_NAME=$NAME" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
           name: skill-package
-          path: dist/skill_astrbot_plugin_dev_review.zip
+          path: dist/skill_astrbot_plugin_dev_review-v*.zip
           if-no-files-found: error
 
   publish:
@@ -123,48 +176,89 @@ jobs:
           name: skill-package
           path: dist
 
-      - name: Resolve tag
-        id: tag
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Collect notes from the previous tag
+      - name: Bump metadata.version and tag the commit
+        env:
+          SKILL_VERSION: ${{ needs.package.outputs.skill_version }}
+          CORE_LINE: ${{ needs.package.outputs.core_line }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.tag.outputs.tag }}"
-          PREV=$(git tag --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
-          echo "previous tag: ${PREV:-<none>}" > notes.md
-          echo >> notes.md
-          if [ -n "${PREV:-}" ]; then
-            git log --no-merges --pretty='- %s' "${PREV}..${TAG}" >> notes.md
+          python - <<'PY'
+          import os, pathlib, re
+          version = os.environ["SKILL_VERSION"]
+          path = pathlib.Path("SKILL.md")
+          text = path.read_text(encoding="utf-8")
+          new, n = re.subn(
+              r'(?m)^(  version:\s*")[^"]*(")$',
+              lambda m: f'{m.group(1)}{version}{m.group(2)}',
+              text,
+              count=1,
+          )
+          if n != 1:
+              raise SystemExit("could not locate `  version: \"...\"` in SKILL.md metadata")
+          path.write_text(new, encoding="utf-8", newline="\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add SKILL.md
+          if git diff --cached --quiet; then
+            echo "metadata.version already ${SKILL_VERSION}"
           else
-            git log --no-merges --pretty='- %s' -n 30 >> notes.md
+            git commit -m "chore(release): skill ${SKILL_VERSION} for AstrBot ${CORE_LINE}"
           fi
+          git tag -f "v${SKILL_VERSION}"
+          git push origin "refs/tags/v${SKILL_VERSION}" --force
+          echo "BRANCH=$(git rev-parse --abbrev-ref HEAD)" >> "$GITHUB_ENV"
+
+      - name: Collect notes from the previous tag
+        env:
+          SKILL_VERSION: ${{ needs.package.outputs.skill_version }}
+          CORE_LINE: ${{ needs.package.outputs.core_line }}
+        run: |
+          set -euo pipefail
+          TAG="v${SKILL_VERSION}"
+          PREV=$(git tag --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
           {
+            echo "**Skill ${SKILL_VERSION} — for AstrBot ${CORE_LINE}**"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Skill version | \`${SKILL_VERSION}\` |"
+            echo "| AstrBot core | \`${CORE_LINE}\` (4.30+ only) |"
+            echo "| Python runtime | \`>=3.12\` (enforced by AstrBot 4.30+) |"
+            echo
+            echo "### Changes"
+            echo
+            if [ -n "${PREV:-}" ]; then
+              echo "Since \`${PREV}\`:"
+              echo
+              git log --no-merges --pretty='- %s' "${PREV}..HEAD"
+            else
+              git log --no-merges --pretty='- %s' -n 40
+            fi
             echo
             echo "### Package"
             echo
-            echo "\`skill_astrbot_plugin_dev_review.zip\` — verify \`SKILL.md\` frontmatter and \`mcp/docs_index.json\` are in sync after extracting."
-          } >> notes.md
+            echo "\`skill_astrbot_plugin_dev_review-v${SKILL_VERSION}.zip\` — extract and verify \`SKILL.md\`"
+            echo "frontmatter and \`mcp/docs_index.json\` are in sync."
+          } > notes.md
           cat notes.md
 
       - name: Create or update release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          SKILL_VERSION: ${{ needs.package.outputs.skill_version }}
+          CORE_LINE: ${{ needs.package.outputs.core_line }}
         run: |
           set -euo pipefail
+          TAG="v${SKILL_VERSION}"
+          TITLE="${SKILL_VERSION} for AstrBot ${CORE_LINE}"
+          ASSET=$(ls dist/skill_astrbot_plugin_dev_review-v*.zip | head -n1)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/skill_astrbot_plugin_dev_review.zip --clobber
-            gh release edit "$TAG" --notes-file notes.md
+            gh release upload "$TAG" "$ASSET" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file notes.md
           else
-            gh release create "$TAG" \
-              dist/skill_astrbot_plugin_dev_review.zip \
-              --title "$TAG" \
+            gh release create "$TAG" "$ASSET" \
+              --title "$TITLE" \
               --notes-file notes.md \
               --verify-tag
           fi

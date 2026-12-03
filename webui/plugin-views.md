@@ -238,6 +238,38 @@ astrbot_plugin_view_demo/
 Plugin backend code should use `astrbot.api.web`. Do **not** expose raw FastAPI,
 Starlette, or Quart request objects as your public business API.
 
+> ### 5.0 Authorization is yours — the framework only authenticates
+>
+> A `register_web_api()` route is reachable by **any signed-in Dashboard user**. Core
+> checks that the caller is logged in; it does **not** check that this caller is allowed to
+> touch the resource your handler is about to touch. That decision is entirely yours:
+>
+> - **A client-supplied id is not authorization.** `session_id`, `umo`, `conversation_id`,
+>   `plugin_id` arriving in the query or body are *selectors*, not proof of ownership.
+>   Look the record up first, then compare its owner with `request.username`.
+> - **`request.username` can be `None`.** Treat `None` as "not the owner" unless you have a
+>   deliberate public-read path.
+> - **Admin-only endpoints** must check the caller explicitly — registering a route under
+>   your plugin name does not make it admin-scoped.
+>
+> ```python
+> async def get_item(**kwargs):
+>     item = await store.load(kwargs.get("item_id"))
+>     if item is None:
+>         return error_response("not found", status_code=404)
+>     # ❌ trusting item_id: any logged-in user can read any item
+>     # ✅ ownership check belongs here
+>     if item.owner != request.username:
+>         return error_response("forbidden", status_code=403)
+>     return json_response({"id": item.id, "owner": item.owner})
+> ```
+>
+> | Symptom in the wild | What it actually means |
+> |---|---|
+> | "Anyone can read other users' session data" | handler trusted the `session_id` it was given |
+> | "The endpoint is only linked from my page" | links are not access control; the URL is guessable |
+> | "It's under my plugin's route prefix" | the prefix is namespacing, not a permission check |
+
 ### 5.1 Route registration
 
 ```python

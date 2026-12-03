@@ -207,6 +207,70 @@ class TestStructureRules:
         assert "FIX-39" not in _rules(report, "error")
 
 
+class TestCommonAntipatterns:
+    """FIX-05 / FIX-08 / FIX-09 / FIX-11 / FIX-14 — rules that used to be prose only."""
+
+    @staticmethod
+    def _scan(src: str):
+        import ast
+
+        from runtime.review_static import scan_common_antipatterns
+
+        return scan_common_antipatterns("main.py", ast.parse(src))
+
+    @staticmethod
+    def _rules(src: str) -> set[str]:
+        return {f.rule for f in TestCommonAntipatterns._scan(src)}
+
+    def test_fix05_flags_permission_type_on_llm_tool(self):
+        src = (
+            "@filter.llm_tool('x')\n"
+            "@filter.permission_type(filter.PermissionType.ADMIN)\n"
+            "async def t(self, e): pass\n"
+        )
+        assert "FIX-05" in self._rules(src)
+
+    def test_fix05_accepts_permission_type_on_command(self):
+        src = (
+            "@filter.command('x')\n"
+            "@filter.permission_type(filter.PermissionType.ADMIN)\n"
+            "async def t(self, e): pass\n"
+        )
+        assert "FIX-05" not in self._rules(src)
+
+    def test_fix14_flags_command_group_on_class(self):
+        assert "FIX-14" in self._rules("@filter.command_group('m')\nclass M:\n    pass\n")
+
+    def test_fix14_accepts_command_group_on_function(self):
+        assert "FIX-14" not in self._rules("@filter.command_group('m')\ndef m(): pass\n")
+
+    def test_fix08_flags_literal_credential(self):
+        assert "FIX-08" in self._rules('api_key = "sk-live-abcdef123456"\n')
+
+    def test_fix08_ignores_placeholder_and_short_values(self):
+        assert "FIX-08" not in self._rules('api_key = "your_key_here"\n')
+        assert "FIX-08" not in self._rules('token = "abc"\n')
+
+    def test_fix08_ignores_computed_values(self):
+        assert "FIX-08" not in self._rules('api_key = os.environ["K"]\n')
+
+    def test_fix09_flags_absolute_paths(self):
+        assert "FIX-09" in self._rules('p = "/tmp/x"\n')
+        assert "FIX-09" in self._rules('p = "C:\\\\Users\\\\x"\n')
+
+    def test_fix09_ignores_relative_paths(self):
+        assert "FIX-09" not in self._rules('p = "data/file.txt"\n')
+
+    def test_fix11_flags_bare_open(self):
+        assert "FIX-11" in self._rules("f = open('a.txt')\nd = f.read()\n")
+
+    def test_fix11_accepts_with_and_async_with(self):
+        assert "FIX-11" not in self._rules("with open('a.txt') as f:\n    d = f.read()\n")
+        assert "FIX-11" not in self._rules(
+            "async def m():\n    async with open('a') as f:\n        pass\n"
+        )
+
+
 class TestFIX39DataRootResolution:
     """FIX-39 must follow the value, not just match a literal next to the call."""
 

@@ -420,6 +420,134 @@ def _scan_data_root_paths(rel: str, tree: ast.AST) -> list[Finding]:
     return findings
 
 
+def _decorator_attr(node: ast.AST) -> str:
+    """Last attribute of a decorator call/name, e.g. `filter.command` -> "command"."""
+    if isinstance(node, ast.Call):
+        node = node.func
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return _call_func_name(node)
+
+
+# Module/level attribute chunks that read like a credential.
+_SECRET_NAME_RE = re.compile(r"(api[_-]?key|secret|token|password|passwd|access[_-]?key)$", re.I)
+# Short literals that are obviously placeholders rather than real credentials.
+_PLACEHOLDER_RE = re.compile(r"^(|x+|\*+|changeme|your[_-]?.*|<.*>|\$\{.*\})$", re.I)
+_ABS_PATH_PREFIXES = ("/tmp/", "/var/", "/home/", "/Users/", "/opt/", "/etc/", "/data/", "C:\\")
+
+
+def scan_common_antipatterns(rel: str, tree: ast.AST) -> list[Finding]:
+    """FIX-05 / FIX-08 / FIX-09 / FIX-11 / FIX-14 — the rules that used to live only in prose.
+
+    Each block is intentionally narrow: it matches the shape shown in `auto-fix-guide.md`
+    and stays silent on anything ambiguous, because a false positive here costs more than
+    the missed case.
+    """
+    findings: list[Finding] = []
+
+    def flag(rule: str, severity: str, line: int, message: str, hint: str) -> None:
+        findings.append(Finding(rule, severity, rel, line, message, hint))
+
+    # ── FIX-05: `@filter.llm_tool` stacked with `@filter.permission_type` ──
+    # Core cannot enforce a permission on an LLM tool: the call arrives from the model, not
+    # from a user command, so the decorator combination never gates anything.
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        names = {_decorator_attr(d) for d in node.decorator_list}
+        if "llm_tool" in names and "permission_type" in names:
+            flag(
+                "FIX-05",
+                "warning",
+                node.lineno,
+                f"`{node.name}` combines `@filter.llm_tool` with `@filter.permission_type`",
+                "Permission filters gate user commands, not model tool calls. Drop "
+                "`permission_type` and validate inside the tool (FIX-05).",
+            )
+
+    # ── FIX-14: `@filter.command_group` applied to a class ──
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            if any(_decorator_attr(d) == "command_group" for d in node.decorator_list):
+                flag(
+                    "FIX-14",
+                    "error",
+                    node.lineno,
+                    f"`@filter.command_group` decorates class `{node.name}`",
+                    "command_group must decorate a function (`def math(): pass`), then attach "
+                    "sub-commands to that function object (FIX-14).",
+                )
+
+    # ── FIX-08: credential-looking literal assigned to a module/instance name ──
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+            continue
+        value = node.value
+        if not (isinstance(value, ast.Constant) and isinstance(value.value, str)):
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
+            name = (
+                target.id
+                if isinstance(target, ast.Name)
+                else (target.attr if isinstance(target, ast.Attribute) else "")
+            )
+            if not name or not _SECRET_NAME_RE.search(name):
+                continue
+            literal = value.value
+            if len(literal) < 8 or _PLACEHOLDER_RE.match(literal):
+                continue
+            flag(
+                "FIX-08",
+                "warning",
+                node.lineno,
+                f"`{name}` is assigned a hardcoded literal",
+                "Read credentials from `self.config` so they stay out of the repository and "
+                "the marketplace package (FIX-08).",
+            )
+
+    # ── FIX-09: absolute host path baked into the source ──
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+            continue
+        literal = node.value
+        if len(literal) > 1 and any(literal.startswith(p) for p in _ABS_PATH_PREFIXES):
+            flag(
+                "FIX-09",
+                "info",
+                node.lineno,
+                f"hardcoded absolute path `{literal}`",
+                "Resolve paths at runtime: StarTools.get_data_dir() for plugin data, "
+                "pathlib for resources shipped inside the plugin (FIX-09).",
+            )
+
+    # ── FIX-11: `open(...)` outside a `with` block ──
+    # `withitem.context_expr` is what carries the call; collecting call nodes directly is
+    # the only shape that can be compared by identity later.
+    with_bound: set[int] = {
+        id(item.context_expr)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.With, ast.AsyncWith))
+        for item in node.items
+    }
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or _call_func_name(node.func) != "open":
+            continue
+        if id(node) in with_bound:
+            continue
+        if not node.args or not isinstance(node.args[0], ast.Constant):
+            continue
+        flag(
+            "FIX-11",
+            "info",
+            node.lineno,
+            "`open()` is not managed by a `with` block",
+            "Use `with open(...) as f:` — an early return or exception leaks the handle (FIX-11).",
+        )
+
+    return findings
+
+
 def scan_data_root_paths(rel: str, tree: ast.AST) -> list[Finding]:
     """FIX-39 entry point (see `_scan_data_root_paths` for the three-tier rules)."""
     return _scan_data_root_paths(rel, tree)
@@ -841,6 +969,7 @@ class _FileChecker(ast.NodeVisitor):
         self.findings.extend(scan_tool_schema_root(self.rel, self.tree))
         self.findings.extend(scan_llm_tool_decorator_kwargs(self.rel, self.tree))
         self.findings.extend(scan_views_contract(self.rel, self.tree))
+        self.findings.extend(scan_common_antipatterns(self.rel, self.tree))
         return self
 
 

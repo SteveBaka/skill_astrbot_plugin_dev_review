@@ -53,7 +53,9 @@
     "review-workflow": "Plugin Review Workflow"
   },
   "script": {
-    "index": "Plugin Templates"
+    "index": "Sample Plugins (index)",
+    "astrbot_plugin_mcp_logs_bridge/README": "Log Bridge Plugin (README)",
+    "astrbot-plugin-demo/README": "Minimal Plugin Template (README)"
   },
   "storage_utils": {
     "file_storage": "File Storage Guidelines",
@@ -70,5 +72,9 @@
     "README": "README",
     "SKILL": "SKILL",
     "plugin-development-workflow": "plugin-development-workflow"
+  },
+  "mcp": {
+    "SETUP": "MCP Server Setup & Operations",
+    "OPENAPI-SYNC": "OpenAPI Snapshot Sync Log"
   }
 }

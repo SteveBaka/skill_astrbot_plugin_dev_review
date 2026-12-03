@@ -176,10 +176,20 @@ def runtime_impact(drift: dict[str, list[str]], runtime_paths: set[str]) -> list
     return sorted(impacted)
 
 
+# Runtime paths that exist in core source but are deliberately absent from the published
+# spec, because they need a dashboard-only scope the public document does not describe.
+# They are not drift; a new entry here must be justified in mcp/OPENAPI-SYNC.md.
+SPEC_UNDOCUMENTED_RUNTIME_PATHS = {
+    "/api/v1/stats/version",  # `system` scope — core route, never published
+}
+
+
 def check_runtime_vs_spec(spec_ops: dict[str, list[str]], runtime_paths: set[str]) -> list[str]:
     """Runtime-used paths with no matching template in a spec (broken contract)."""
     resolved = _resolve_against_spec(runtime_paths, spec_ops)
-    return sorted(p for p, hit in resolved.items() if hit is None)
+    return sorted(
+        p for p, hit in resolved.items() if hit is None and p not in SPEC_UNDOCUMENTED_RUNTIME_PATHS
+    )
 
 
 def empty_drift() -> dict[str, list[str]]:

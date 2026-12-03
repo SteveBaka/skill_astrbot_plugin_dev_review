@@ -215,6 +215,16 @@ jobs:
       - name: Install pyyaml
         run: pip install "pyyaml>=6.0"
 
+      - name: Contract drift vs upstream source
+        # Compares decorator aliases / filter classes against the AstrBot tag named in
+        # contracts.py. A renamed or removed filter upstream surfaces here, not at runtime.
+        run: python mcp/scripts/check_contract_drift.py
+
+      - name: OpenAPI drift vs shipped snapshot
+        # Offline: runtime-used endpoints must still exist in `AstrBot OpenAPI v1.json`.
+        # Network-free on purpose, so a PR never fails because GitHub had a bad minute.
+        run: python mcp/scripts/check_openapi_drift.py --offline
+
       - name: Guards
         run: |
           python - <<'PY'
@@ -228,6 +238,18 @@ jobs:
           assert "metadata" in fm, "SKILL.md frontmatter needs a metadata block"
 
           index = json.loads(pathlib.Path("mcp/docs_index.json").read_text(encoding="utf-8"))
+
+          # Every indexed id must resolve to a real file: a doc that lists but cannot be
+          # read is worse than an unlisted one, because get_doc looks like it vanished.
+          dangling = []
+          for category, entries in index.items():
+              for doc_id in entries:
+                  rel = f"{doc_id}.md" if category == "__root__" else f"{category}/{doc_id}.md"
+                  if not pathlib.Path(rel).is_file():
+                      dangling.append(rel)
+          if dangling:
+              sys.exit(f"docs_index points at missing files: {sorted(dangling)}")
+
           listed = set(index.get("references", {}))
           on_disk = {p.stem for p in pathlib.Path("references").glob("*.md")}
           missing = sorted(on_disk - listed)

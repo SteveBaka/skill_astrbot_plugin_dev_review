@@ -173,6 +173,8 @@ async def my_tool(self, ...):
     pass
 ```
 
+**Reviewer**: automated — `review_path` flags `FIX-05` (**warning**) when one handler stacks `@filter.llm_tool` with `@filter.permission_type`.
+
 ### FIX-06: Platform Adapter Config Channel & Field Discipline
 
 **Authority**: official `astrbot/core/platform/register.py` + `docs/en/dev/plugin-platform-adapter.md` (FakePlatform example).
@@ -241,6 +243,8 @@ api_key = "sk-xxxx"
 api_key = self.config.get("api_key")
 ```
 
+**Reviewer**: automated — `review_path` flags `FIX-08` (**warning**) for a credential-shaped name (`*api_key*`, `*token*`, `*secret*`, `*password*`) assigned a literal of 8+ characters that is not an obvious placeholder.
+
 ### FIX-09: Hardcoded File Paths
 
 ```python
@@ -251,6 +255,8 @@ data_path = "/tmp/my_plugin_data"
 from astrbot.api.star import StarTools
 data_path = StarTools.get_data_dir()  # Path object
 ```
+
+**Reviewer**: automated — `review_path` flags `FIX-09` (**info**) for literals starting with `/tmp/`, `/var/`, `/home/`, `/Users/`, `/opt/`, `/etc/`, `/data/` or `C:\\`.
 
 ### FIX-10: Unhandled Exceptions
 
@@ -283,6 +289,8 @@ data = f.read()
 with open("file.txt") as f:
     data = f.read()
 ```
+
+**Reviewer**: automated — `review_path` flags `FIX-11` (**info**) for `open(...)` that is not the `context_expr` of a `with` / `async with`.
 
 ### FIX-12: Missing terminate() Cleanup
 
@@ -328,6 +336,8 @@ def math():
 async def add(self, event: AstrMessageEvent, a: int, b: int):
     yield event.plain_result(f"{a + b}")
 ```
+
+**Reviewer**: automated — `review_path` flags `FIX-14` (**error**) when `@filter.command_group` decorates a `class`.
 
 ### FIX-15: @filter.llm_tool Args Format
 
