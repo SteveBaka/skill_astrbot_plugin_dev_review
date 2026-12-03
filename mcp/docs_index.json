@@ -33,8 +33,7 @@
     "telegram_media_group": "Telegram Media Group Handling"
   },
   "plugin-types": {
-    "README": "Plugin Type Selection Guide",
-    "REVIEW-REPORTS": "Plugin Type Review Reports"
+    "README": "Plugin Type Selection Guide"
   },
   "references": {
     "astrbot-4.30-upgrade-notes": "AstrBot 4.30 Upgrade Notes (from 4.29.x)",

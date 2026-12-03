@@ -606,7 +606,7 @@ skill_astrbot_plugin_dev_review/
 │
 ├── plugin-types/                         # Plugin type examples
 │   ├── README.md                         # Type selection guide
-│   ├── REVIEW-REPORTS.md                 # Review report examples
+│   ├── REVIEW-REPORTS.md                 # Local review notes (gitignored, not shipped)
 │   ├── type1-llm-tool/                   # LLM tool plugin
 │   ├── type2-session-waiter/             # Multi-turn conversation
 │   ├── type3-scheduled-task/             # Scheduled task

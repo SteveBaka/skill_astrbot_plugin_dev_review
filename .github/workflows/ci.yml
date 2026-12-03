@@ -250,6 +250,23 @@ jobs:
           if dangling:
               sys.exit(f"docs_index points at missing files: {sorted(dangling)}")
 
+          # `docs_index` is written by hand, so an entry can point at a file that is
+          # gitignored and therefore absent from every clone. `is_file()` cannot see that
+          # difference locally; the tracked set can.
+          import subprocess
+          tracked = set(
+              subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True)
+              .stdout.split()
+          )
+          untracked = []
+          for category, entries in index.items():
+              for doc_id in entries:
+                  rel = f"{doc_id}.md" if category == "__root__" else f"{category}/{doc_id}.md"
+                  if rel not in tracked:
+                      untracked.append(rel)
+          if untracked:
+              sys.exit(f"docs_index lists files that are not tracked in git: {sorted(untracked)}")
+
           listed = set(index.get("references", {}))
           on_disk = {p.stem for p in pathlib.Path("references").glob("*.md")}
           missing = sorted(on_disk - listed)
